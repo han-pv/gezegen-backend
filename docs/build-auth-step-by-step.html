@@ -1,0 +1,572 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Build Auth by Hand</title>
+<link rel="stylesheet" href="assets/doc.css">
+</head>
+<body>
+<main>
+
+<h1>Build tourist login by hand (Sanctum)</h1>
+<p class="muted">10 steps. Do them in order. Tick "Done" after each one; this page remembers it.</p>
+
+<div id="progress"><div class="track"><div class="fill"></div></div><div class="label"></div></div>
+
+<div class="card">
+  <b>Where we start</b>
+  <ul>
+    <li>The <b>Sanctum package is installed</b> (it is in <code>composer.json</code> and <code>vendor/laravel/sanctum</code>). But the project does not use it yet: no config file, no tokens table, no code.</li>
+    <li>The <code>users</code> table and <code>User</code> model exist. Tourists log in with a <b>username</b>, not an email: the table has <code>name</code>, <code>username</code> (unique), <code>password</code>. The seeded user is <code>tourist</code> / <code>password</code>.</li>
+    <li><code>GET /api/cities</code> and <code>GET /api/cities/{slug}</code> work, but they are <b>open</b>: anyone can call them.</li>
+  </ul>
+  <b>Where we end</b>
+  <ul>
+    <li><code>POST /api/register</code>, <code>POST /api/login</code> give a token.</li>
+    <li><code>GET /api/me</code>, <code>POST /api/logout</code> work with the token.</li>
+    <li><code>/api/cities</code> is <b>locked</b>: no token → 401.</li>
+  </ul>
+  <p class="small muted">Not sure what Sanctum or a token is? Read <a href="day-1-sanctum-and-cities.html#why">Day 1, section 1</a> first (the hotel key card story). It takes 5 minutes.</p>
+</div>
+
+<div class="tip">Open a terminal in <code>D:\C11\projects\gezegen\gezegen-backend-new</code>. Every command below runs there.</div>
+
+<!-- ============================================================ -->
+<section class="step" data-step="1">
+<h2>Step 1. Copy Sanctum's files into the project</h2>
+
+<span class="label-why">Why</span>
+<p>A package lives in <code>vendor/</code>. You never edit <code>vendor/</code>. But Sanctum needs two of its files in <b>your</b> project:
+a config file (so you can change settings) and a migration (so the tokens table is built). <code>vendor:publish</code> copies them.</p>
+
+<span class="label-do">Do</span>
+<pre class="copy"><code>php artisan vendor:publish --provider="Laravel\Sanctum\SanctumServiceProvider"</code></pre>
+
+<span class="label-check">Check</span>
+<p>The terminal says <code>Copying ... DONE</code> two times, and you have two new files:</p>
+<pre><code>config/sanctum.php
+database/migrations/2026_xx_xx_xxxxxx_create_personal_access_tokens_table.php</code></pre>
+<p class="small muted">Open the migration and read it. Every column is explained in <a href="day-1-sanctum-and-cities.html#token">Day 1, section 2</a>.</p>
+<p class="small muted">Shortcut you'll see on the internet: <code>php artisan install:api</code> does step 1 + 2 + makes <code>routes/api.php</code> in one go. We do it by hand to see each part.</p>
+</section>
+
+<!-- ============================================================ -->
+<section class="step" data-step="2">
+<h2>Step 2. Build the tokens table</h2>
+
+<span class="label-why">Why</span>
+<p>This is reception's book. Every login writes one row. Every logout deletes one row.</p>
+
+<span class="label-do">Do</span>
+<pre class="copy"><code>php artisan migrate</code></pre>
+
+<span class="label-check">Check</span>
+<pre><code>... create_personal_access_tokens_table ...... DONE</code></pre>
+<p>Open the database (pgAdmin / DBeaver / TablePlus), database <code>gezegen_new</code>. You see the empty table <code>personal_access_tokens</code>.</p>
+</section>
+
+<!-- ============================================================ -->
+<section class="step" data-step="3">
+<h2>Step 3. Teach the User model to own tokens</h2>
+
+<span class="label-why">Why</span>
+<p>The method <code>$user->createToken()</code> does not exist yet. The <code>HasApiTokens</code> trait adds it (and <code>tokens()</code>, <code>currentAccessToken()</code>).
+A <b>trait</b> is a box of methods you can plug into a class with <code>use</code>.</p>
+
+<span class="label-do">Do</span>
+<p>Open <code>app/Models/User.php</code> and add the two marked lines:</p>
+<pre class="copy"><code>&lt;?php
+
+namespace App\Models;
+
+use Database\Factories\UserFactory;
+use Illuminate\Database\Eloquent\Attributes\Hidden;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Foundation\Auth\User as Authenticatable;
+use Illuminate\Notifications\Notifiable;
+use Laravel\Sanctum\HasApiTokens;                       // &lt;-- NEW
+
+#[Hidden(['password', 'remember_token'])]
+class User extends Authenticatable
+{
+    /** @use HasFactory&lt;UserFactory&gt; */
+    use HasApiTokens, HasFactory, Notifiable;           // &lt;-- NEW: HasApiTokens
+
+    protected function casts(): array
+    {
+        return [
+            'password' => 'hashed',
+        ];
+    }
+}</code></pre>
+
+<span class="label-check">Check</span>
+<p>Nothing to see yet. If you forget this step, step 9 shows:
+<code>Call to undefined method App\Models\User::createToken()</code></p>
+<p class="small muted">Look at <code>'password' => 'hashed'</code>: when you write <code>$user->password = 'secret123'</code>, Laravel saves a hash, never the real password.</p>
+</section>
+
+<!-- ============================================================ -->
+<section class="step" data-step="4">
+<h2>Step 4. UserResource: the JSON shape of a user</h2>
+
+<span class="label-why">Why</span>
+<p>Same idea as <code>CityResource</code>: we choose exactly which fields leave the server. The password hash must <b>never</b> be sent.</p>
+
+<span class="label-do">Do</span>
+<pre class="copy"><code>php artisan make:resource UserResource</code></pre>
+<p>Open <code>app/Http/Resources/UserResource.php</code> and replace <code>toArray</code>:</p>
+<pre class="copy"><code>&lt;?php
+
+namespace App\Http\Resources;
+
+use Illuminate\Http\Request;
+use Illuminate\Http\Resources\Json\JsonResource;
+
+class UserResource extends JsonResource
+{
+    /**
+     * The JSON shape of a user. The password is never sent.
+     */
+    public function toArray(Request $request): array
+    {
+        return [
+            'id' => $this->id,
+            'name' => $this->name,
+            'username' => $this->username,
+            'created_at' => $this->created_at,
+        ];
+    }
+}</code></pre>
+
+<span class="label-check">Check</span>
+<p>The file exists in <code>app/Http/Resources/</code> next to <code>CityResource.php</code>.</p>
+</section>
+
+<!-- ============================================================ -->
+<section class="step" data-step="5">
+<h2>Step 5. AuthController: register, login, me, logout</h2>
+
+<span class="label-why">Why</span>
+<p>This is reception. Four jobs: open an account, give a card, say who you are, take the card back.</p>
+
+<span class="label-do">Do</span>
+<pre class="copy"><code>php artisan make:controller Api/AuthController</code></pre>
+<p>It creates <code>app/Http/Controllers/Api/AuthController.php</code> (the <code>Api/</code> part makes the folder and the namespace). Replace everything with:</p>
+<pre class="copy"><code>&lt;?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Http\Resources\UserResource;
+use App\Models\User;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Hash;
+
+class AuthController extends Controller
+{
+    /**
+     * POST /api/register
+     * Create a new tourist account and give back a token.
+     */
+    public function register(Request $request)
+    {
+        // 1. Check the input
+        $request->validate([
+            'name' => 'required|string|max:255',
+            'username' => 'required|string|min:3|max:30|alpha_dash|unique:users,username',
+            'password' => 'required|string|min:8|confirmed',
+        ]);
+
+        // 2. Save the user, field by field
+        $user = new User();
+        $user->name = $request->input('name');
+        $user->username = $request->input('username');
+        $user->password = $request->input('password'); // the "hashed" cast hashes it
+        $user->save();
+
+        // 3. Make a token (Sanctum saves a hashed copy in personal_access_tokens)
+        $token = $user->createToken('api')->plainTextToken;
+
+        // 4. Send the user and the plain token. This is the ONLY time the plain token is shown.
+        return response()->json([
+            'user' => new UserResource($user),
+            'token' => $token,
+        ], 201);
+    }
+
+    /**
+     * POST /api/login
+     * Check username + password, and give back a new token.
+     */
+    public function login(Request $request)
+    {
+        // 1. Check the input
+        $request->validate([
+            'username' => 'required|string',
+            'password' => 'required|string',
+        ]);
+
+        // 2. Find the user by username
+        $user = User::query()
+            ->where('username', $request->input('username'))
+            ->first();
+
+        // 3. No user, or wrong password? Stop here.
+        if ($user === null || ! Hash::check($request->input('password'), $user->password)) {
+            return response()->json([
+                'message' => 'Username or password is wrong.',
+            ], 401);
+        }
+
+        // 4. Make a token
+        $token = $user->createToken('api')->plainTextToken;
+
+        return response()->json([
+            'user' => new UserResource($user),
+            'token' => $token,
+        ]);
+    }
+
+    /**
+     * GET /api/me   (needs a token)
+     * Who am I? Sanctum already found the user from the token.
+     */
+    public function me(Request $request)
+    {
+        return new UserResource($request->user());
+    }
+
+    /**
+     * POST /api/logout   (needs a token)
+     * Delete the token used for this request. It will not work anymore.
+     */
+    public function logout(Request $request)
+    {
+        $request->user()->currentAccessToken()->delete();
+
+        return response()->json([
+            'message' => 'Logged out.',
+        ]);
+    }
+}</code></pre>
+
+<h3>Read it line by line</h3>
+<div class="table-wrap"><table>
+  <tr><th>Line</th><th>What it means</th></tr>
+  <tr><td><code>'alpha_dash'</code></td><td>Only letters, numbers, <code>-</code> and <code>_</code>. No spaces, so <code>ali_77</code> is OK, <code>ali 77</code> is not.</td></tr>
+  <tr><td><code>'unique:users,username'</code></td><td>Look in table <code>users</code>, column <code>username</code>. Already there? Error 422.</td></tr>
+  <tr><td><code>'confirmed'</code></td><td>The request must also have <code>password_confirmation</code> with the same value. Typo check.</td></tr>
+  <tr><td><code>Hash::check($typed, $hash)</code></td><td>Hashes what you typed and compares with the saved hash. True or false. <b>This is not Sanctum.</b></td></tr>
+  <tr><td><code>createToken('api')</code></td><td><b>Sanctum.</b> New random secret → its hash goes into a new row. <code>'api'</code> is just a name for the row.</td></tr>
+  <tr><td><code>->plainTextToken</code></td><td>The <code>1|kX93...</code> text for the client. The only moment it exists in plain form.</td></tr>
+  <tr><td><code>$request->user()</code></td><td>The user that <code>auth:sanctum</code> found from the token (step 6). Without the middleware it would be <code>null</code>.</td></tr>
+  <tr><td><code>currentAccessToken()->delete()</code></td><td>Delete <b>this</b> row only. Other devices keep working.</td></tr>
+  <tr><td>Why 401 for a wrong password, and the same message for "no such username"?</td><td>So a stranger can't test which usernames exist.</td></tr>
+</table></div>
+
+<span class="label-check">Check</span>
+<p>No route uses it yet, so nothing to test. Next step.</p>
+</section>
+
+<!-- ============================================================ -->
+<section class="step" data-step="6">
+<h2>Step 6. Routes: open doors and locked doors</h2>
+
+<span class="label-why">Why</span>
+<p>Register and login must be <b>open</b> (you have no card yet). Me and logout must be <b>locked</b> with <code>auth:sanctum</code>, the door keeper that reads the card.</p>
+
+<span class="label-do">Do</span>
+<p>Open <code>routes/api.php</code> and make it:</p>
+<pre class="copy"><code>&lt;?php
+
+use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\CityController;
+use Illuminate\Support\Facades\Route;
+
+/*
+| Every URL here starts with /api (Laravel adds it).
+*/
+
+// Open routes: no token needed. This is where you GET a token.
+Route::post('/register', [AuthController::class, 'register']);
+Route::post('/login', [AuthController::class, 'login']);
+
+// Locked routes: the request must carry "Authorization: Bearer &lt;token&gt;".
+Route::middleware('auth:sanctum')->group(function () {
+    Route::get('/me', [AuthController::class, 'me']);
+    Route::post('/logout', [AuthController::class, 'logout']);
+});
+
+// Still open. We lock them in step 8.
+Route::get('/cities', [CityController::class, 'index']);
+Route::get('/cities/{city:slug}', [CityController::class, 'show']);</code></pre>
+
+<p><code>auth:sanctum</code> = middleware <code>auth</code> with the guard <code>sanctum</code>. The guard is the "how": read the <code>Authorization</code> header, find the row, compare the hash.</p>
+
+<span class="label-check">Check</span>
+<pre class="copy"><code>php artisan route:list --except-vendor --path=api</code></pre>
+<pre><code>GET|HEAD  api/cities ............ Api\CityController@index
+GET|HEAD  api/cities/{city:slug}  Api\CityController@show
+POST      api/login ............. Api\AuthController@login
+POST      api/logout ............ Api\AuthController@logout
+GET|HEAD  api/me ................ Api\AuthController@me
+POST      api/register .......... Api\AuthController@register</code></pre>
+</section>
+
+<!-- ============================================================ -->
+<section class="step" data-step="7">
+<h2>Step 7. No token? Answer 401, don't redirect</h2>
+
+<span class="label-why">Why</span>
+<p>When <code>auth</code> finds no user, Laravel's default is to <b>redirect to a page named <code>login</code></b> (that's what websites want). Our API has no such page.
+I tried it: a request without a token from a browser crashes with</p>
+<pre><code>Route [login] not defined.      (500 Server Error)</code></pre>
+<p>We tell Laravel: for <code>/api/*</code> don't redirect at all. Then it answers <code>401 {"message": "Unauthenticated."}</code>.
+(Requests with <code>Accept: application/json</code>, like Bruno or Vue's, already get 401. This fix is for everything else.)</p>
+
+<span class="label-do">Do</span>
+<p>Open <code>bootstrap/app.php</code> and add the <code>redirectGuestsTo</code> part inside <code>withMiddleware</code>:</p>
+<pre class="copy"><code>    ->withMiddleware(function (Middleware $middleware): void {
+        // Short names for our middleware, used in routes/admin.php
+        $middleware->alias([
+            'admin.auth' => AdminAuth::class,
+            'admin.guest' => AdminGuest::class,
+        ]);
+
+        // No token on an /api/* route? Do not redirect anywhere, just answer 401.
+        $middleware->redirectGuestsTo(function (Request $request) {
+            if ($request->is('api/*')) {
+                return null;
+            }
+
+            return route('admin.login');
+        });
+    })</code></pre>
+<p class="small muted"><code>use Illuminate\Http\Request;</code> is already at the top of the file. The <code>shouldRenderJsonWhen</code> part below it (already there) turns the error into JSON.</p>
+
+<span class="label-check">Check</span>
+<p>Step 9 has a test for exactly this: <code>test_cities_are_locked_without_a_token</code>.</p>
+</section>
+
+<!-- ============================================================ -->
+<section class="step" data-step="8">
+<h2>Step 8. Lock the cities</h2>
+
+<span class="label-why">Why</span>
+<p>This was the goal: only logged-in tourists can see cities. Moving two lines into the group is all it takes. The <code>CityController</code> does not change at all.</p>
+
+<span class="label-do">Do</span>
+<p>In <code>routes/api.php</code>, move the two city routes <b>into</b> the <code>auth:sanctum</code> group:</p>
+<pre class="copy"><code>Route::middleware('auth:sanctum')->group(function () {
+    Route::get('/me', [AuthController::class, 'me']);
+    Route::post('/logout', [AuthController::class, 'logout']);
+
+    Route::get('/cities', [CityController::class, 'index']);
+    Route::get('/cities/{city:slug}', [CityController::class, 'show']);
+});</code></pre>
+<p>Delete the old two lines at the bottom, and the comment "Still open".</p>
+
+<span class="label-check">Check</span>
+<p><code>php artisan test</code> now shows <b>2 failed</b> in <code>CityApiTest</code>: they expect 200 but get 401. <b>That is good news</b>: the lock works. We fix the tests next.</p>
+</section>
+
+<!-- ============================================================ -->
+<section class="step" data-step="9">
+<h2>Step 9. Tests</h2>
+
+<span class="label-why">Why</span>
+<p>Tests click every button for you in 1 second. If tomorrow something breaks, you know at once.</p>
+
+<span class="label-do">Do (a): fix the city tests</span>
+<p>The city tests must now "show a card". <code>Sanctum::actingAs($user)</code> means "pretend this user sent a valid token".
+Open <code>tests/Feature/CityApiTest.php</code> and make it:</p>
+<pre class="copy"><code>&lt;?php
+
+namespace Tests\Feature;
+
+use App\Models\City;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Laravel\Sanctum\Sanctum;
+use Tests\TestCase;
+
+class CityApiTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_index_shows_only_active_cities_a_to_z(): void
+    {
+        City::factory()->create(['name' => 'Tokyo', 'slug' => 'tokyo']);
+        City::factory()->create(['name' => 'Ashgabat', 'slug' => 'ashgabat']);
+        City::factory()->create(['name' => 'Hidden', 'slug' => 'hidden', 'is_active' => false]);
+
+        // "Pretend this user sent a valid token"
+        Sanctum::actingAs(User::factory()->create());
+
+        $this->getJson('/api/cities')
+            ->assertOk()
+            ->assertJsonCount(2, 'data')
+            ->assertJsonPath('data.0.name', 'Ashgabat')
+            ->assertJsonPath('data.1.name', 'Tokyo')
+            ->assertJsonMissingPath('data.0.is_active');
+    }
+
+    public function test_show_finds_a_city_by_slug(): void
+    {
+        City::factory()->create(['name' => 'Istanbul', 'slug' => 'istanbul']);
+        City::factory()->create(['name' => 'Hidden', 'slug' => 'hidden', 'is_active' => false]);
+
+        Sanctum::actingAs(User::factory()->create());
+
+        $this->getJson('/api/cities/istanbul')
+            ->assertOk()
+            ->assertJsonPath('data.name', 'Istanbul');
+
+        $this->getJson('/api/cities/hidden')->assertNotFound();
+        $this->getJson('/api/cities/nowhere')->assertNotFound();
+    }
+}</code></pre>
+
+<span class="label-do">Do (b): test the login itself</span>
+<pre class="copy"><code>php artisan make:test AuthApiTest</code></pre>
+<p>Open <code>tests/Feature/AuthApiTest.php</code> and replace everything with:</p>
+<pre class="copy"><code>&lt;?php
+
+namespace Tests\Feature;
+
+use App\Models\City;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\TestCase;
+
+class AuthApiTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_register_gives_a_token(): void
+    {
+        $response = $this->postJson('/api/register', [
+            'name' => 'Ali',
+            'username' => 'ali',
+            'password' => 'secret123',
+            'password_confirmation' => 'secret123',
+        ]);
+
+        $response->assertCreated()
+            ->assertJsonPath('user.username', 'ali')
+            ->assertJsonStructure(['user' => ['id', 'name', 'username'], 'token']);
+
+        $this->assertDatabaseCount('personal_access_tokens', 1);
+    }
+
+    public function test_login_with_wrong_password_fails(): void
+    {
+        User::factory()->create(['username' => 'ali', 'password' => 'secret123']);
+
+        $this->postJson('/api/login', ['username' => 'ali', 'password' => 'wrong'])
+            ->assertUnauthorized();
+    }
+
+    public function test_cities_are_locked_without_a_token(): void
+    {
+        $this->getJson('/api/cities')->assertUnauthorized();
+
+        // A browser does not send "Accept: application/json". We still want 401 JSON, not a redirect.
+        $this->get('/api/cities')
+            ->assertUnauthorized()
+            ->assertJson(['message' => 'Unauthenticated.']);
+    }
+
+    public function test_token_opens_the_door_and_logout_closes_it(): void
+    {
+        User::factory()->create(['username' => 'ali', 'password' => 'secret123']);
+        City::factory()->create(['name' => 'Paris', 'slug' => 'paris']);
+
+        $token = $this->postJson('/api/login', ['username' => 'ali', 'password' => 'secret123'])
+            ->assertOk()
+            ->json('token');
+
+        $this->withToken($token)->getJson('/api/me')->assertOk()->assertJsonPath('data.username', 'ali');
+        $this->withToken($token)->getJson('/api/cities')->assertOk()->assertJsonCount(1, 'data');
+
+        $this->withToken($token)->postJson('/api/logout')->assertOk();
+        $this->assertDatabaseCount('personal_access_tokens', 0);
+
+        // Forget the user Laravel remembered during this test, then try the old token again.
+        $this->app['auth']->forgetGuards();
+        $this->withToken($token)->getJson('/api/cities')->assertUnauthorized();
+    }
+}</code></pre>
+<p class="small muted"><code>withToken($token)</code> adds the header <code>Authorization: Bearer $token</code> for you. <code>forgetGuards()</code> is only needed in tests: inside one test Laravel keeps the user in memory between requests; a real server starts fresh every request.</p>
+
+<span class="label-check">Check</span>
+<pre class="copy"><code>php artisan test</code></pre>
+<pre><code>Tests:  10 passed</code></pre>
+<p>(4 admin + 2 city + 4 auth.) I ran these exact files on a copy of the project before writing this page: 10 of 10 passed.</p>
+</section>
+
+<!-- ============================================================ -->
+<section class="step" data-step="10">
+<h2>Step 10. Try it with your own hands (Bruno)</h2>
+
+<span class="label-do">Do</span>
+<pre class="copy"><code>php artisan migrate:fresh --seed
+php artisan serve</code></pre>
+<p>In Bruno, add the header <code>Accept: application/json</code> to every request.</p>
+<ol>
+  <li><code>GET http://127.0.0.1:8000/api/cities</code> → <b>401</b> <code>Unauthenticated.</code> The door is locked.</li>
+  <li><code>POST http://127.0.0.1:8000/api/register</code>, body JSON:
+<pre class="copy"><code>{
+  "name": "Me",
+  "username": "me",
+  "password": "secret123",
+  "password_confirmation": "secret123"
+}</code></pre>
+  → <b>201</b> with a <code>token</code>. Look at the database: 1 row in <code>personal_access_tokens</code>.</li>
+  <li><code>POST /api/login</code> with <code>{"username":"tourist","password":"password"}</code> (the seeded user) → <b>200</b>, a different token. Now 2 rows.</li>
+  <li><code>GET /api/cities</code>, Auth tab → <b>Bearer Token</b> → paste the token → <b>200</b>, 5 cities.</li>
+  <li><code>GET /api/me</code> with the token → who you are.</li>
+  <li>Compare the token you have with the <code>token</code> column in the database. Different? Yes: the database keeps only the hash.</li>
+  <li><code>POST /api/logout</code> with the token → row deleted. Same token on <code>/api/cities</code> → <b>401</b>.</li>
+</ol>
+
+<span class="label-check">Check</span>
+<p>All 7 gave the answer written above? You built token login yourself. 🎉</p>
+</section>
+
+<!-- ============================================================ -->
+<h2>If something goes wrong</h2>
+<div class="table-wrap"><table>
+  <tr><th>You see</th><th>Reason</th><th>Fix</th></tr>
+  <tr><td><code>Call to undefined method App\Models\User::createToken()</code></td><td>No <code>HasApiTokens</code> on the model</td><td>Step 3</td></tr>
+  <tr><td><code>relation "personal_access_tokens" does not exist</code></td><td>The table was not built</td><td>Step 1, then step 2</td></tr>
+  <tr><td><code>Route [login] not defined.</code></td><td>Laravel tries to redirect a guest</td><td>Step 7</td></tr>
+  <tr><td>401 even with a token</td><td>Header is wrong. It must be exactly <code>Authorization: Bearer 1|kX93...</code> (the word Bearer, one space, the whole token including <code>1|</code>). Or you logged out with that token.</td><td>Log in again, copy the full token</td></tr>
+  <tr><td>405 Method Not Allowed</td><td>You sent GET to <code>/api/login</code></td><td>Use POST</td></tr>
+  <tr><td>422 <code>The password field confirmation does not match.</code></td><td><code>password_confirmation</code> missing or different</td><td>Send both fields</td></tr>
+  <tr><td>422 <code>The username has already been taken.</code></td><td>Register with a username that exists</td><td>Use another username, or login</td></tr>
+  <tr><td>422 <code>The username field must only contain letters, numbers, dashes, and underscores.</code></td><td>Space or dot in the username</td><td>Use <code>ali_77</code>, not <code>ali 77</code></td></tr>
+  <tr><td>You get an HTML page instead of JSON</td><td>No <code>Accept: application/json</code> header, and the error is not under <code>/api</code></td><td>Add the header</td></tr>
+  <tr><td><code>Class "App\Http\Controllers\Api\AuthController" not found</code></td><td>Wrong file name or namespace</td><td>The file must be <code>app/Http/Controllers/Api/AuthController.php</code> with <code>namespace App\Http\Controllers\Api;</code></td></tr>
+</table></div>
+
+<h2>What you touched</h2>
+<div class="table-wrap"><table>
+  <tr><th>Step</th><th>File</th><th>New or changed</th></tr>
+  <tr><td>1</td><td><code>config/sanctum.php</code>, <code>database/migrations/..._create_personal_access_tokens_table.php</code></td><td>new (copied from vendor)</td></tr>
+  <tr><td>3</td><td><code>app/Models/User.php</code></td><td>changed: <code>HasApiTokens</code></td></tr>
+  <tr><td>4</td><td><code>app/Http/Resources/UserResource.php</code></td><td>new</td></tr>
+  <tr><td>5</td><td><code>app/Http/Controllers/Api/AuthController.php</code></td><td>new</td></tr>
+  <tr><td>6, 8</td><td><code>routes/api.php</code></td><td>changed</td></tr>
+  <tr><td>7</td><td><code>bootstrap/app.php</code></td><td>changed: <code>redirectGuestsTo</code></td></tr>
+  <tr><td>9</td><td><code>tests/Feature/CityApiTest.php</code>, <code>tests/Feature/AuthApiTest.php</code></td><td>changed, new</td></tr>
+</table></div>
+
+<p>Done? Now go back to <a href="day-1-sanctum-and-cities.html#watch">Day 1, section 4</a> and press Play on every timeline. Every box is now <b>your</b> code. Then do the chain game.</p>
+
+</main>
+<script src="assets/doc.js"></script>
+</body>
+</html>

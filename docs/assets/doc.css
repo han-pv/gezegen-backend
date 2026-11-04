@@ -1,0 +1,129 @@
+/* Shared style for every Gezegen doc page. Light by default, dark when the system or the button says so. */
+:root {
+  --bg: #f6f7fb; --card: #ffffff; --text: #1d2433; --muted: #5d6779;
+  --line: #d9deea; --code: #eef1f8; --blue: #2b6cff; --blue-soft: rgba(43,108,255,.12);
+  --green: #1f9d55; --green-soft: rgba(31,157,85,.12);
+  --red: #d64545; --red-soft: rgba(214,69,69,.12);
+  --amber: #c98a00; --amber-soft: rgba(232,163,23,.15);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #12151c; --card: #1b202b; --text: #e8ecf5; --muted: #9aa5ba;
+    --line: #2e3646; --code: #252c3a; --blue: #5b8cff;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #12151c; --card: #1b202b; --text: #e8ecf5; --muted: #9aa5ba;
+  --line: #2e3646; --code: #252c3a; --blue: #5b8cff;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.65 system-ui, "Segoe UI", sans-serif; }
+main { max-width: 900px; margin: 0 auto; padding: 28px 16px 100px; }
+h1 { font-size: 30px; margin: 0 0 4px; line-height: 1.2; }
+h2 { font-size: 22px; margin: 48px 0 10px; padding-top: 8px; border-top: 1px solid var(--line); }
+h3 { font-size: 17px; margin: 22px 0 6px; }
+a { color: var(--blue); }
+.muted { color: var(--muted); }
+.small { font-size: 14px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; margin: 14px 0; }
+.tip { border-left: 4px solid var(--blue); background: var(--blue-soft); padding: 10px 14px; border-radius: 8px; margin: 12px 0; }
+.warn { border-left: 4px solid var(--amber); background: var(--amber-soft); padding: 10px 14px; border-radius: 8px; margin: 12px 0; }
+code { background: var(--code); padding: 1px 6px; border-radius: 5px; font-size: .9em; font-family: Consolas, "Cascadia Mono", monospace; }
+pre { background: var(--code); padding: 12px 14px; border-radius: 8px; overflow-x: auto; font-size: 13.5px; line-height: 1.55; margin: 8px 0; }
+pre code { background: none; padding: 0; font-size: inherit; }
+table { border-collapse: collapse; width: 100%; font-size: 14.5px; margin: 8px 0; }
+th, td { border: 1px solid var(--line); padding: 6px 10px; text-align: left; vertical-align: top; }
+th { background: var(--code); }
+.table-wrap { overflow-x: auto; }
+button, .btn { font: inherit; font-size: 15px; padding: 7px 14px; border-radius: 8px; border: 1px solid var(--line);
+  background: var(--card); color: var(--text); cursor: pointer; }
+button.primary { background: var(--blue); border-color: var(--blue); color: #fff; }
+button:disabled { opacity: .5; cursor: default; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.toc { columns: 2; font-size: 15px; } .toc li { break-inside: avoid; }
+@media (max-width: 640px) { .toc { columns: 1; } }
+
+#theme { position: fixed; top: 10px; right: 10px; z-index: 20; font-size: 13px; padding: 5px 10px; }
+
+/* ---------- key card analogy ---------- */
+.story { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.story > div { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px; text-align: center; }
+.story .emoji { font-size: 34px; line-height: 1.2; }
+@media (max-width: 640px) { .story { grid-template-columns: 1fr; } }
+
+/* ---------- timeline player ---------- */
+.tl-pick { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 12px; }
+.tl-pick button.on { background: var(--blue); border-color: var(--blue); color: #fff; }
+.tl-request { font-family: Consolas, monospace; font-size: 14px; background: var(--code); padding: 8px 12px; border-radius: 8px; white-space: pre-wrap; }
+.tl { position: relative; margin: 14px 0 6px 10px; padding-left: 26px; border-left: 3px solid var(--line); }
+.tl-step { position: relative; margin: 0 0 12px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px;
+  background: var(--card); opacity: .35; transition: opacity .35s, border-color .35s, transform .35s; }
+.tl-step::before { content: ""; position: absolute; left: -36px; top: 14px; width: 16px; height: 16px; border-radius: 50%;
+  background: var(--line); border: 3px solid var(--bg); transition: background .35s; }
+.tl-step.seen { opacity: 1; }
+.tl-step.now { border-color: var(--blue); transform: translateX(4px); box-shadow: 0 4px 14px rgba(43,108,255,.18); }
+.tl-step.now::before { background: var(--blue); }
+.tl-step.ok::before { background: var(--green); }
+.tl-step.stop { border-color: var(--red); background: var(--red-soft); }
+.tl-step.stop::before { background: var(--red); }
+.tl-step.skip { opacity: .25; text-decoration: line-through; }
+.tl-head { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.tl-title { font-weight: 600; }
+.tl-file { font-family: Consolas, monospace; font-size: 12.5px; color: var(--muted); }
+.tl-step pre { margin: 8px 0 4px; }
+.tl-say { font-size: 15px; }
+@media (prefers-reduced-motion: reduce) { .tl-step { transition: none; } }
+
+/* ---------- chain puzzle ---------- */
+.pz { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin: 14px 0; }
+.pz-goal { font-family: Consolas, monospace; font-weight: 700; font-size: 16px; }
+.pz-label { font-size: 13px; color: var(--muted); margin: 12px 0 4px; text-transform: uppercase; letter-spacing: .04em; }
+.pz-pool, .pz-chain { display: flex; flex-direction: column; gap: 6px; min-height: 44px; padding: 8px; border-radius: 10px; border: 2px dashed var(--line); }
+.pz-chain:empty::after { content: "Click the cards below in the right order."; color: var(--muted); font-size: 14px; padding: 4px; }
+.pz-card { text-align: left; font-family: Consolas, monospace; font-size: 13.5px; padding: 8px 10px; border-radius: 8px;
+  border: 1px solid var(--line); background: var(--bg); color: var(--text); cursor: pointer; }
+.pz-card:hover { border-color: var(--blue); }
+.pz-chain .pz-card::before { content: attr(data-n) ". "; color: var(--muted); }
+.pz-card.right { border-color: var(--green); background: var(--green-soft); }
+.pz-card.wrong { border-color: var(--red); background: var(--red-soft); }
+.pz-result { margin-top: 10px; font-weight: 600; min-height: 24px; }
+.pz-result.good { color: var(--green); } .pz-result.bad { color: var(--red); }
+
+/* ---------- solved chain ---------- */
+.chain { list-style: none; padding: 0; margin: 8px 0; counter-reset: c; }
+.chain li { counter-increment: c; position: relative; padding: 6px 10px 6px 40px; margin: 4px 0; background: var(--card);
+  border: 1px solid var(--line); border-radius: 8px; font-size: 14.5px; }
+.chain li::before { content: counter(c); position: absolute; left: 10px; top: 6px; width: 22px; height: 22px; border-radius: 50%;
+  background: var(--blue); color: #fff; font-size: 12px; text-align: center; line-height: 22px; }
+.chain li code { font-size: 13px; }
+
+/* ---------- column cards ---------- */
+.cols { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+.col { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+.col b { font-family: Consolas, monospace; }
+.col .type { float: right; font-size: 12px; color: var(--muted); font-family: Consolas, monospace; }
+@media (max-width: 640px) { .cols { grid-template-columns: 1fr; } }
+
+/* ---------- step-by-step guide ---------- */
+pre.copy { position: relative; padding-top: 30px; }
+.copy-btn { position: absolute; top: 4px; right: 4px; font-size: 12px; padding: 2px 8px; }
+section.step { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 4px 18px 14px; margin: 18px 0; }
+section.step h2 { border-top: 0; margin: 12px 0 8px; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+section.step.is-done { border-color: var(--green); }
+section.step.is-done h2 { color: var(--green); }
+.done-box { font-size: 14px; font-weight: 500; color: var(--text); cursor: pointer; white-space: nowrap; }
+.label-why, .label-do, .label-check { display: inline-block; font-size: 12px; font-weight: 700; letter-spacing: .05em;
+  text-transform: uppercase; padding: 1px 8px; border-radius: 99px; margin: 10px 0 4px; }
+.label-why { background: var(--amber-soft); color: var(--amber); }
+.label-do { background: var(--blue-soft); color: var(--blue); }
+.label-check { background: var(--green-soft); color: var(--green); }
+#progress { position: sticky; top: 0; z-index: 10; background: var(--bg); padding: 8px 0; }
+#progress .track { height: 8px; background: var(--line); border-radius: 4px; overflow: hidden; }
+#progress .fill { height: 100%; width: 0; background: var(--green); transition: width .3s; }
+#progress .label { font-size: 13px; color: var(--muted); }
+
+/* ---------- quiz (click to reveal) ---------- */
+details.q { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; margin: 8px 0; }
+details.q summary { cursor: pointer; font-weight: 600; }
+details.q[open] summary { margin-bottom: 6px; }

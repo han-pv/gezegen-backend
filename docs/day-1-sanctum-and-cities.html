@@ -1,0 +1,514 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Day 1 - Sanctum and Cities</title>
+<link rel="stylesheet" href="assets/doc.css">
+</head>
+<body>
+<main>
+
+<h1>Day 1: Sanctum and the City model</h1>
+<p class="muted">Gezegen backend. Read it top to bottom. Press every Play button. Do the puzzles at the end.</p>
+
+<div class="warn">
+  <b>Note:</b> the Sanctum code (AuthController, tokens table, the lock on <code>/api/cities</code>) was removed so you can build it yourself.
+  This page explains <b>what</b> you will build and <b>why</b>. The steps are in
+  <a href="build-auth-step-by-step.html"><b>build-auth-step-by-step.html</b></a>.
+  The City and admin parts below are in the project right now.
+</div>
+
+<div class="card">
+  <b>Today we built:</b>
+  <ul>
+    <li>A <b>tourist account</b> system for the API: register, login, "who am I", logout.</li>
+    <li>A <b>City</b> table. Tourists can only <i>read</i> cities (API). Admins <i>add, edit, delete</i> them (Blade panel).</li>
+    <li>A <b>lock</b> on the API: no key card (token), no cities.</li>
+  </ul>
+  <ol class="toc">
+    <li><a href="#why">Why do we need Sanctum at all?</a></li>
+    <li><a href="#token">What a token looks like</a></li>
+    <li><a href="#two">Two kinds of login in one project</a></li>
+    <li><a href="#watch">Watch the requests travel</a></li>
+    <li><a href="#city">Everything about the City model</a></li>
+    <li><a href="#routes">All routes of today</a></li>
+    <li><a href="#quiz">Quick questions</a></li>
+    <li><a href="#game">Chain game</a></li>
+    <li><a href="#try">Try it yourself</a></li>
+    <li><a href="#files">Files we made</a></li>
+  </ol>
+</div>
+
+<!-- ============================================================ -->
+<h2 id="why">1. Why do we need Sanctum at all?</h2>
+
+<p>First, one fact about the web: <b>the server forgets you after every request.</b>
+Each request comes in like a stranger. "GET /api/cities"... from whom? The server has no idea.</p>
+
+<p>So after you log in, the server must give you something to show next time, so it can say "ah, it's you again".
+That "something" is a <b>token</b>. <b>Sanctum</b> is the Laravel package that makes tokens, saves them, and checks them.</p>
+
+<div class="story">
+  <div><div class="emoji">🛂</div><b>1. Reception</b><br><span class="small">You show your passport (username + password) <b>one time</b>.<br><code>POST /api/login</code></span></div>
+  <div><div class="emoji">🪪</div><b>2. Key card</b><br><span class="small">Reception gives you a key card (<b>token</b>). Reception keeps a copy in its book (<code>personal_access_tokens</code> table).</span></div>
+  <div><div class="emoji">🚪</div><b>3. Every door</b><br><span class="small">Doors don't ask for your passport again. They only check the card.<br><code>Authorization: Bearer 1|kX93...</code></span></div>
+</div>
+
+<div class="tip">
+  <b>Your question: "When the user logs in, why do we need Sanctum?"</b><br>
+  Checking the password does <i>not</i> need Sanctum. Laravel's <code>Hash::check()</code> does that.
+  Sanctum is needed <b>after</b> the password is right: it creates the key card (<code>createToken</code>) and,
+  on every next request, it checks the card (<code>auth:sanctum</code>). So login is the moment the token is <b>born</b>.
+  Sanctum is what makes the login <b>last</b>.
+</div>
+
+<p>Logout = reception tears up its copy of your card (the row is deleted). Your card still exists in your pocket, but no door will open with it anymore.</p>
+
+<!-- ============================================================ -->
+<h2 id="token">2. What a token looks like</h2>
+
+<p>After login, the API answers like this:</p>
+<pre><code>{
+  "user": { "id": 1, "name": "Test Tourist", "username": "tourist", "created_at": "..." },
+  "token": "1|kX93hfQ2... (about 50 random characters)"
+}</code></pre>
+
+<div class="cols">
+  <div class="col"><b>1</b><span class="type">before |</span><br>The <code>id</code> of the row in <code>personal_access_tokens</code>. Sanctum uses it to find the row fast.</div>
+  <div class="col"><b>kX93hfQ2...</b><span class="type">after |</span><br>The secret part. Random. The database does <b>not</b> keep it. It keeps only a <b>SHA-256 hash</b> of it.</div>
+</div>
+
+<h3>The table Sanctum made for us: <code>personal_access_tokens</code></h3>
+<div class="table-wrap"><table>
+  <tr><th>Column</th><th>Example</th><th>Meaning</th></tr>
+  <tr><td><code>id</code></td><td>1</td><td>The number before the <code>|</code></td></tr>
+  <tr><td><code>tokenable_type</code></td><td>App\Models\User</td><td>What kind of thing owns the card</td></tr>
+  <tr><td><code>tokenable_id</code></td><td>1</td><td>Which user (users.id)</td></tr>
+  <tr><td><code>name</code></td><td>api</td><td>The name we gave in <code>createToken('api')</code></td></tr>
+  <tr><td><code>token</code></td><td>9f86d08188...(64 chars)</td><td>Hash of the secret. Not the secret itself!</td></tr>
+  <tr><td><code>abilities</code></td><td>["*"]</td><td>What the card may do. <code>*</code> = everything. We don't use this yet.</td></tr>
+  <tr><td><code>last_used_at</code></td><td>2026-11-04 12:30</td><td>Sanctum updates it on every request</td></tr>
+  <tr><td><code>expires_at</code></td><td>null</td><td>null = never expires (until logout)</td></tr>
+</table></div>
+
+<div class="warn"><b>Why only a hash?</b> If someone steals a copy of the database, they still can't use the tokens. A hash can't be turned back into the secret. It works like passwords.</div>
+
+<p>Where does the frontend keep the token? Vue will save it (for example in <code>localStorage</code>) and put it in the header of every request. We'll do that on the Vue day.</p>
+
+<!-- ============================================================ -->
+<h2 id="two">3. Two kinds of login in one project</h2>
+
+<div class="table-wrap"><table>
+  <tr><th></th><th>Admin panel (Blade)</th><th>API (Vue / mobile)</th></tr>
+  <tr><td>Who</td><td>Staff, table <code>admins</code></td><td>Tourists, table <code>users</code></td></tr>
+  <tr><td>Login URL</td><td><code>POST /admin/login</code></td><td><code>POST /api/login</code></td></tr>
+  <tr><td>What proves "it's me"</td><td>A <b>session cookie</b>. The browser sends it automatically.</td><td>A <b>token</b>. The app must send it in the header by hand.</td></tr>
+  <tr><td>Guard</td><td><code>admin</code> (driver: session) in <code>config/auth.php</code></td><td><code>sanctum</code></td></tr>
+  <tr><td>Middleware</td><td><code>admin.auth</code> (our <code>AdminAuth</code> class)</td><td><code>auth:sanctum</code> (comes with Sanctum)</td></tr>
+  <tr><td>Not logged in</td><td>Redirect to <code>/admin/login</code></td><td><code>401 {"message":"Unauthenticated."}</code></td></tr>
+</table></div>
+
+<p class="muted small">Why not cookies for the API too? Cookies belong to one website in one browser. A mobile app, or a Vue app on another port (5173), is easier with a simple header. Sanctum can also do cookie login for SPAs, but tokens are easier to understand first.</p>
+
+<!-- ============================================================ -->
+<h2 id="watch">4. Watch the requests travel</h2>
+<p>Pick a request. Press <b>Play</b> (or <b>Next step</b>). Every box is a real line in our code.</p>
+<div class="card" id="tl"></div>
+
+<!-- ============================================================ -->
+<h2 id="city">5. Everything about the City model</h2>
+
+<h3>5.1 The columns, and why each one is there</h3>
+<p class="muted small">File: <a href="../database/migrations/2026_11_04_120100_create_cities_table.php">database/migrations/..._create_cities_table.php</a></p>
+<div class="cols">
+  <div class="col"><b>id</b><span class="type">bigint</span><br>The number every row gets. Admin URLs use it: <code>/admin/cities/3/edit</code>.</div>
+  <div class="col"><b>name</b><span class="type">string</span><br>"Istanbul". What people read. <b>Unique</b> (checked in the controller), so we never have two Parises.</div>
+  <div class="col"><b>slug</b><span class="type">string, unique</span><br>"istanbul", "new-york". A name that is safe in a URL: no spaces, no capitals. Tourist URLs use it: <code>/api/cities/istanbul</code>. Made from the name with <code>Str::slug()</code>.</div>
+  <div class="col"><b>country</b><span class="type">string</span><br>"Turkey". Plain text for now. A <code>countries</code> table would be overkill for 8 days.</div>
+  <div class="col"><b>description</b><span class="type">text, nullable</span><br><code>text</code> not <code>string</code>: string is short (255), text can be a long story. Nullable = may be empty.</div>
+  <div class="col"><b>latitude / longitude</b><span class="type">decimal(10,7)</span><br>Where the city is on Earth. 7 digits after the dot is about 1 cm. Ready for the map feature later.</div>
+  <div class="col"><b>is_active</b><span class="type">boolean, default true</span><br>A "hide" switch. Delete is forever; hiding is not. Hidden cities stay in the admin panel but the API acts like they don't exist.</div>
+  <div class="col"><b>created_at / updated_at</b><span class="type">timestamps</span><br>Laravel fills these by itself on save. Good for "newest cities" later.</div>
+</div>
+
+<h3>5.2 The model file</h3>
+<p class="muted small">File: <a href="../app/Models/City.php">app/Models/City.php</a></p>
+<pre><code>class City extends Model
+{
+    use HasFactory;            // lets tests and seeders do City::factory()->create()
+
+    // No $fillable here: we always set fields one by one ($city->name = ...)
+
+    protected function casts(): array
+    {
+        return [
+            'latitude' => 'float',
+            'longitude' => 'float',
+            'is_active' => 'boolean',
+        ];
+    }
+}</code></pre>
+
+<ul>
+  <li><b>Where is the table name?</b> Not written. Laravel guesses it: model <code>City</code> means table <code>cities</code> (plural, lower case). Name things like that and you never write it.</li>
+  <li><b>Why no <code>$fillable</code>?</b> <code>$fillable</code> is only needed for "mass assignment": <code>City::create($request->all())</code>. That is dangerous because a user can send extra fields. We write <code>$city->name = $request->input('name');</code> line by line, so we don't need it.</li>
+  <li><b>Why casts?</b> PostgreSQL gives a decimal back as a <i>string</i>: <code>"41.0082376"</code>. With the <code>float</code> cast, the JSON shows a real number: <code>41.0082376</code>. <code>boolean</code> turns <code>1/0</code> into <code>true/false</code> on every database.</li>
+</ul>
+
+<h3>5.3 Same city, two ways to find it in a URL</h3>
+<div class="table-wrap"><table>
+  <tr><th>Route</th><th>What Laravel runs for you</th><th>Why</th></tr>
+  <tr><td><code>/api/cities/{city:slug}</code></td><td><code>select * from cities where slug = 'istanbul'</code></td><td>Pretty URLs for tourists</td></tr>
+  <tr><td><code>/admin/cities/{city}/edit</code></td><td><code>select * from cities where id = 3</code></td><td>The id never changes. The slug changes when you rename the city.</td></tr>
+</table></div>
+<p>This magic is called <b>route model binding</b>: you write <code>City $city</code> in the function, and Laravel finds the row. Not found? It answers <b>404</b> by itself, and your function doesn't even run.</p>
+
+<h3>5.4 What the tourist sees: CityResource</h3>
+<p class="muted small">File: <a href="../app/Http/Resources/CityResource.php">app/Http/Resources/CityResource.php</a></p>
+<pre><code>return [
+    'id' => $this->id,
+    'name' => $this->name,
+    'slug' => $this->slug,
+    'country' => $this->country,
+    'description' => $this->description,
+    'latitude' => $this->latitude,
+    'longitude' => $this->longitude,
+];</code></pre>
+<p>A Resource is a <b>filter</b> between the database and the world. <code>is_active</code>, <code>created_at</code>, <code>updated_at</code> are not in the list, so they never leave the server. Laravel also wraps it in <code>"data"</code>:</p>
+<pre><code>GET /api/cities/istanbul
+{
+  "data": {
+    "id": 2, "name": "Istanbul", "slug": "istanbul", "country": "Turkey",
+    "description": "Two continents, one city, endless tea.",
+    "latitude": 41.0082376, "longitude": 28.9783589
+  }
+}</code></pre>
+
+<h3>5.5 Where City lives (every file)</h3>
+<div class="table-wrap"><table>
+  <tr><th>File</th><th>Job</th></tr>
+  <tr><td><code>database/migrations/..._create_cities_table.php</code></td><td>Builds the table</td></tr>
+  <tr><td><code>app/Models/City.php</code></td><td>One row = one City object</td></tr>
+  <tr><td><code>database/factories/CityFactory.php</code></td><td>Fake cities for tests</td></tr>
+  <tr><td><code>database/seeders/CitySeeder.php</code></td><td>6 real cities (Samarkand is hidden on purpose)</td></tr>
+  <tr><td><code>app/Http/Controllers/Api/CityController.php</code></td><td>Tourist: <code>index</code>, <code>show</code> (read only)</td></tr>
+  <tr><td><code>app/Http/Resources/CityResource.php</code></td><td>The JSON shape</td></tr>
+  <tr><td><code>app/Http/Controllers/Admin/CityController.php</code></td><td>Admin: <code>index</code>, <code>create</code>, <code>store</code>, <code>edit</code>, <code>update</code>, <code>destroy</code></td></tr>
+  <tr><td><code>resources/views/admin/cities/index.blade.php</code></td><td>Admin list page with search</td></tr>
+  <tr><td><code>resources/views/admin/cities/form.blade.php</code></td><td>One form for "new" and "edit"</td></tr>
+  <tr><td><code>tests/Feature/CityApiTest.php</code>, <code>AdminCityTest.php</code></td><td>Proof that it all works</td></tr>
+</table></div>
+
+<!-- ============================================================ -->
+<h2 id="routes">6. All routes of today</h2>
+<div class="table-wrap"><table>
+  <tr><th>Method</th><th>URL</th><th>Controller</th><th>Lock</th></tr>
+  <tr><td>POST</td><td><code>/api/register</code></td><td>Api\AuthController@register</td><td>open</td></tr>
+  <tr><td>POST</td><td><code>/api/login</code></td><td>Api\AuthController@login</td><td>open</td></tr>
+  <tr><td>GET</td><td><code>/api/me</code></td><td>Api\AuthController@me</td><td>🔒 token</td></tr>
+  <tr><td>POST</td><td><code>/api/logout</code></td><td>Api\AuthController@logout</td><td>🔒 token</td></tr>
+  <tr><td>GET</td><td><code>/api/cities</code></td><td>Api\CityController@index</td><td>🔒 token</td></tr>
+  <tr><td>GET</td><td><code>/api/cities/{slug}</code></td><td>Api\CityController@show</td><td>🔒 token</td></tr>
+  <tr><td>GET/POST</td><td><code>/admin/login</code></td><td>Admin\LoginController</td><td>guests only</td></tr>
+  <tr><td>GET</td><td><code>/admin</code></td><td>Admin\DashboardController@index</td><td>🍪 admin session</td></tr>
+  <tr><td>GET POST PUT DELETE</td><td><code>/admin/cities...</code></td><td>Admin\CityController</td><td>🍪 admin session</td></tr>
+</table></div>
+<p class="muted small">See them all in the terminal: <code>php artisan route:list --except-vendor</code></p>
+
+<!-- ============================================================ -->
+<h2 id="quiz">7. Quick questions</h2>
+<p class="muted">Think first, then click.</p>
+
+<details class="q"><summary>The admin renames "Istanbul" to "Constantinople". What happens to <code>/api/cities/istanbul</code>?</summary>
+<code>update()</code> makes a new slug: <code>constantinople</code>. The old URL now gives 404. That's why the admin panel uses the <code>id</code>, which never changes.</details>
+
+<details class="q"><summary>A tourist with a valid token asks for <code>/api/cities/samarkand</code>. What do they get?</summary>
+404. The city exists, but <code>is_active</code> is false, and <code>show()</code> does <code>abort(404)</code>. It is also missing from <code>/api/cities</code> because of <code>where('is_active', true)</code>.</details>
+
+<details class="q"><summary>Where is the plain token (<code>kX93hf...</code>) saved on the server?</summary>
+Nowhere. Only its SHA-256 hash is saved. The plain token is shown one time, in the login/register answer.</details>
+
+<details class="q"><summary>Why does a browser get <code>401 JSON</code> and not a redirect to a login page?</summary>
+Two lines in <code>bootstrap/app.php</code>: <code>redirectGuestsTo</code> returns <code>null</code> for <code>api/*</code> (no redirect), and <code>shouldRenderJsonWhen</code> makes all <code>api/*</code> errors JSON.</details>
+
+<details class="q"><summary>Why does the admin panel not need a token?</summary>
+After <code>Auth::guard('admin')->attempt()</code>, Laravel saves the admin's id in the <b>session</b>. The browser keeps a session cookie and sends it with every request by itself. The cookie is the admin's key card.</details>
+
+<details class="q"><summary>What if a user logs in on a phone and on a laptop?</summary>
+Two logins = two rows in <code>personal_access_tokens</code> = two different cards. Logout on the phone deletes only the phone's row (<code>currentAccessToken()</code>). The laptop still works.</details>
+
+<!-- ============================================================ -->
+<h2 id="game">8. Chain game</h2>
+<p>A chain = every stop a request makes, in order. Here are two <b>solved</b> chains. Read them, then build the next ones yourself.</p>
+
+<h3>Solved 1: <code>GET /api/cities</code> (with a token)</h3>
+<ol class="chain">
+  <li>Request: <code>GET /api/cities</code> + header <code>Authorization: Bearer 1|kX93...</code></li>
+  <li><code>routes/api.php</code>: <code>Route::get('/cities', [CityController::class, 'index'])</code> inside <code>auth:sanctum</code></li>
+  <li><code>auth:sanctum</code>: finds token row 1, the hash matches → user = Test Tourist</li>
+  <li><code>Api\CityController::index()</code></li>
+  <li><code>City::query()->where('is_active', true)->orderBy('name')->get()</code></li>
+  <li><code>CityResource::collection($cities)</code></li>
+  <li>200 JSON <code>{ "data": [ ... ] }</code></li>
+</ol>
+
+<h3>Solved 2: <code>POST /api/login</code></h3>
+<ol class="chain">
+  <li>Request: <code>POST /api/login</code> with <code>username</code> + <code>password</code> (no token, we don't have one yet)</li>
+  <li><code>routes/api.php</code>: <code>Route::post('/login', ...)</code>, open route</li>
+  <li><code>Api\AuthController::login()</code></li>
+  <li><code>$request->validate([...])</code></li>
+  <li><code>User::query()->where('username', ...)->first()</code></li>
+  <li><code>Hash::check($password, $user->password)</code></li>
+  <li><code>$user->createToken('api')->plainTextToken</code> → new row in <code>personal_access_tokens</code></li>
+  <li>200 JSON <code>{ "user": {...}, "token": "1|kX93..." }</code></li>
+</ol>
+
+<h3>Your turn 1</h3>
+<div id="pz1"></div>
+<h3>Your turn 2</h3>
+<div id="pz2"></div>
+<h3>Your turn 3 (admin panel, harder)</h3>
+<div id="pz3"></div>
+
+<!-- ============================================================ -->
+<h2 id="try">9. Try it yourself</h2>
+<div class="card">
+<b>Start</b>
+<pre><code>cd gezegen-backend-new
+php artisan migrate:fresh --seed     # builds tables + admin + test user + 6 cities
+php artisan serve                    # http://127.0.0.1:8000</code></pre>
+
+<b>Admin panel</b>: open <code>http://127.0.0.1:8000/admin</code>, log in with <code>admin</code> / <code>password</code>, go to Cities, add one, hide one.
+
+<p><b>API</b> (Bruno or Postman). Always add the header <code>Accept: application/json</code>.</p>
+<ol>
+  <li><code>GET http://127.0.0.1:8000/api/cities</code>, no token → <b>401</b>. The door is locked.</li>
+  <li><code>POST http://127.0.0.1:8000/api/login</code>, JSON body <code>{"username":"tourist","password":"password"}</code> → copy the <code>token</code>.</li>
+  <li>Again <code>GET /api/cities</code>, in the Auth tab choose <b>Bearer Token</b> and paste it → <b>200</b>, 5 cities (Samarkand is hidden).</li>
+  <li><code>GET /api/cities/paris</code> → one city. <code>GET /api/cities/samarkand</code> → 404.</li>
+  <li>Open the database: table <code>personal_access_tokens</code>. Find your row. Compare the <code>token</code> column with the token you copied. Different? Good, that's the hash.</li>
+  <li><code>POST /api/logout</code> with the token → row is gone. Use the same token again → 401.</li>
+  <li>In the admin panel, hide Paris. Ask <code>/api/cities/paris</code> again → 404.</li>
+</ol>
+
+<b>Tests</b>
+<pre><code>php artisan test      # 11 tests: auth, city API, admin cities</code></pre>
+</div>
+
+<!-- ============================================================ -->
+<h2 id="files">10. Files we made or changed today</h2>
+<div class="table-wrap"><table>
+  <tr><th>File</th><th>What</th></tr>
+  <tr><td><code>php artisan install:api</code></td><td>Installed Sanctum, made <code>routes/api.php</code> and the <code>personal_access_tokens</code> migration</td></tr>
+  <tr><td><code>app/Models/User.php</code></td><td>Added <code>HasApiTokens</code> (gives <code>createToken()</code>)</td></tr>
+  <tr><td><code>app/Http/Controllers/Api/AuthController.php</code></td><td>register, login, me, logout</td></tr>
+  <tr><td><code>app/Http/Resources/UserResource.php</code></td><td>User JSON without the password</td></tr>
+  <tr><td><code>routes/api.php</code></td><td>Open routes + the <code>auth:sanctum</code> group</td></tr>
+  <tr><td><code>bootstrap/app.php</code></td><td>Middleware names, 401 JSON instead of redirect</td></tr>
+  <tr><td><code>config/auth.php</code></td><td>The <code>admin</code> guard + <code>admins</code> provider</td></tr>
+  <tr><td><code>app/Models/Admin.php</code> + migration</td><td>Staff accounts</td></tr>
+  <tr><td><code>app/Http/Middleware/AdminAuth.php</code>, <code>AdminGuest.php</code></td><td>Admin panel door keepers</td></tr>
+  <tr><td><code>app/Http/Controllers/Admin/LoginController.php</code></td><td>Admin login / logout (session)</td></tr>
+  <tr><td><code>app/Http/Controllers/Admin/DashboardController.php</code></td><td>Empty dashboard</td></tr>
+  <tr><td><code>routes/admin.php</code>, <code>routes/web.php</code></td><td>Admin routes</td></tr>
+  <tr><td>City files</td><td>See <a href="#city">section 5.5</a></td></tr>
+  <tr><td><code>database/seeders/*</code></td><td>admin / password, tourist / password, 6 cities</td></tr>
+</table></div>
+
+</main>
+
+<script src="assets/doc.js"></script>
+<script>
+/* ---------- timelines: every step is a real line from our code ---------- */
+GezegenDoc.timeline('tl', [
+  {
+    label: 'Login',
+    request: 'POST /api/login\n{ "username": "tourist", "password": "password" }',
+    steps: [
+      { title: 'Router finds the route', file: 'routes/api.php',
+        code: "Route::post('/login', [AuthController::class, 'login']);",
+        say: 'This route is <b>outside</b> the <code>auth:sanctum</code> group. Of course: you can\'t have a key card before reception.' },
+      { title: 'Check the input', file: 'Api/AuthController.php → login()',
+        code: "$request->validate([\n    'username' => 'required|string',\n    'password' => 'required|string',\n]);",
+        say: 'Empty username? Laravel stops here and answers <b>422</b> with the errors.' },
+      { title: 'Find the user', file: 'Api/AuthController.php → login()',
+        code: "$user = User::query()\n    ->where('username', $request->input('username'))\n    ->first();",
+        say: 'SQL: <code>select * from users where username = \'tourist\' limit 1</code>' },
+      { title: 'Check the password', file: 'Api/AuthController.php → login()',
+        code: "if ($user === null || ! Hash::check($request->input('password'), $user->password)) {\n    return response()->json(['message' => 'Username or password is wrong.'], 401);\n}",
+        say: 'The database has only a hash like <code>$2y$12$Qe...</code>. <code>Hash::check</code> hashes what you typed and compares. Right, so we go on. <b>No Sanctum yet!</b>' },
+      { title: 'Sanctum makes the key card', file: 'Api/AuthController.php → login()',
+        code: "$token = $user->createToken('api')->plainTextToken;",
+        say: '<b>Here Sanctum starts working.</b> It makes a random secret, saves its <b>hash</b> as a new row in <code>personal_access_tokens</code> (id 1, user 1), and gives back <code>1|secret</code>.' },
+      { title: 'Answer', file: 'Api/AuthController.php → login()',
+        code: "return response()->json([\n    'user' => new UserResource($user),\n    'token' => $token,\n]);",
+        say: '200 OK. The plain token is shown <b>only now</b>. The app must save it.' }
+    ],
+    result: 'The app now holds <code>1|kX93...</code>. From now on it puts it in every request: <code>Authorization: Bearer 1|kX93...</code>'
+  },
+  {
+    label: 'Cities (with token)',
+    request: 'GET /api/cities\nAuthorization: Bearer 1|kX93...',
+    steps: [
+      { title: 'Router finds the route', file: 'routes/api.php',
+        code: "Route::middleware('auth:sanctum')->group(function () {\n    Route::get('/cities', [CityController::class, 'index']);\n});",
+        say: 'This route is <b>inside</b> the group, so the door keeper <code>auth:sanctum</code> runs first.' },
+      { title: 'auth:sanctum reads the card', file: 'vendor: Sanctum Guard',
+        code: "\"1|kX93...\"  →  id = 1,  secret = \"kX93...\"",
+        say: 'It splits the token at <code>|</code>, then: <code>select * from personal_access_tokens where id = 1</code>.' },
+      { title: 'Compare the hash', file: 'vendor: Sanctum Guard',
+        code: "hash('sha256', 'kX93...') === $row->token   // true",
+        say: 'Same hash, so the card is real. Sanctum updates <code>last_used_at</code> and loads the owner (users.id = 1).' },
+      { title: 'The user is known', file: 'any controller',
+        code: "$request->user();   // Test Tourist",
+        say: 'From here on, every controller can ask "who sent this?" with <code>$request->user()</code>.' },
+      { title: 'Controller asks the database', file: 'Api/CityController.php → index()',
+        code: "$cities = City::query()\n    ->where('is_active', true)\n    ->orderBy('name')\n    ->get();",
+        say: 'SQL: <code>select * from cities where is_active = true order by name</code>. Samarkand is not in the result.' },
+      { title: 'Resource shapes the JSON', file: 'Resources/CityResource.php',
+        code: "return CityResource::collection($cities);",
+        say: 'Each City goes through <code>toArray()</code>. <code>is_active</code> and the dates are left out.' }
+    ],
+    result: '200 OK <code>{ "data": [ { "id": 1, "name": "Ashgabat", ... }, ... 5 cities ] }</code>'
+  },
+  {
+    label: 'Cities (no token)',
+    request: 'GET /api/cities\n(no Authorization header)',
+    steps: [
+      { title: 'Router finds the route', file: 'routes/api.php',
+        code: "Route::middleware('auth:sanctum')->group(...)",
+        say: 'Inside the locked group.' },
+      { title: 'auth:sanctum: no card!', file: 'vendor: Sanctum Guard', state: 'stop',
+        code: "Authorization header?  ->  none\n$request->user()      ->  null\nthrow new AuthenticationException",
+        say: 'No token, no user. The request <b>stops here</b>. The controller never runs, the database is never asked about cities.' },
+      { title: 'Controller', file: 'Api/CityController.php → index()', code: '', say: 'Never reached.' },
+      { title: 'Resource', file: 'Resources/CityResource.php', code: '', say: 'Never reached.' }
+    ],
+    result: '401 <code>{ "message": "Unauthenticated." }</code>. It is JSON (not a redirect) because of <code>redirectGuestsTo</code> and <code>shouldRenderJsonWhen</code> in <code>bootstrap/app.php</code>.'
+  },
+  {
+    label: 'Hidden city',
+    request: 'GET /api/cities/samarkand\nAuthorization: Bearer 1|kX93...',
+    steps: [
+      { title: 'Router finds the route', file: 'routes/api.php',
+        code: "Route::get('/cities/{city:slug}', [CityController::class, 'show']);",
+        say: '<code>{city:slug}</code> means "find the City by the <code>slug</code> column".' },
+      { title: 'auth:sanctum checks the card', file: 'vendor: Sanctum Guard',
+        code: "token OK  ->  user = Test Tourist", say: 'Card is fine.' },
+      { title: 'Route model binding', file: 'Laravel (SubstituteBindings)',
+        code: "select * from cities where slug = 'samarkand' limit 1",
+        say: 'Found! If there was no such slug, Laravel would answer 404 right here.' },
+      { title: 'Our extra check', file: 'Api/CityController.php → show()', state: 'stop',
+        code: "if (! $city->is_active) {\n    abort(404);\n}",
+        say: 'Samarkand has <code>is_active = false</code>. We stop and pretend it does not exist.' },
+      { title: 'Resource', file: 'Resources/CityResource.php', code: '', say: 'Never reached.' }
+    ],
+    result: '404 Not Found. The tourist can\'t tell "hidden" from "doesn\'t exist". That is on purpose.'
+  },
+  {
+    label: 'Logout',
+    request: 'POST /api/logout\nAuthorization: Bearer 1|kX93...',
+    steps: [
+      { title: 'Router + auth:sanctum', file: 'routes/api.php',
+        code: "Route::post('/logout', [AuthController::class, 'logout']);   // inside auth:sanctum",
+        say: 'You need a card to give the card back.' },
+      { title: 'Delete THIS card', file: 'Api/AuthController.php → logout()',
+        code: "$request->user()->currentAccessToken()->delete();",
+        say: 'SQL: <code>delete from personal_access_tokens where id = 1</code>. Other devices (other rows) still work.' },
+      { title: 'Answer', file: 'Api/AuthController.php → logout()',
+        code: "return response()->json(['message' => 'Logged out.']);", say: '200 OK.' }
+    ],
+    result: 'The same token sent again → <b>401</b>. Sanctum looks for row 1 and it is gone.'
+  },
+  {
+    label: 'Admin adds a city',
+    request: 'POST /admin/cities   (HTML form)\nCookie: gezegen-session=...\n_token=csrf...  name=Rome  country=Italy  is_active=1',
+    steps: [
+      { title: 'Router: web group', file: 'routes/admin.php',
+        code: "Route::middleware('admin.auth')->group(function () {\n    Route::post('/cities', [CityController::class, 'store'])->name('cities.store');\n});",
+        say: 'Admin routes are in <code>web.php</code>, so they get the <b>web</b> middleware: session, cookies, CSRF check.' },
+      { title: 'Session + CSRF', file: 'Laravel web middleware',
+        code: "cookie  ->  session  ->  { admin id: 1 }\n_token  ==  session token ?   // yes",
+        say: 'The <code>@csrf</code> field in the form proves the form came from our own page. No Sanctum here!' },
+      { title: 'Our door keeper', file: 'Middleware/AdminAuth.php',
+        code: "if (! Auth::guard('admin')->check()) {\n    return redirect()->guest(route('admin.login'));\n}",
+        say: 'The <code>admin</code> guard reads the admin id from the session. Logged in, so go on.' },
+      { title: 'Check the input', file: 'Admin/CityController.php → store()',
+        code: "$request->validate([\n    'name' => 'required|string|max:255|unique:cities,name',\n    'country' => 'required|string|max:255',\n    ...\n]);",
+        say: 'Wrong? Laravel goes <b>back</b> to the form with red messages (not JSON, because this is a web page).' },
+      { title: 'Save field by field', file: 'Admin/CityController.php → store()',
+        code: "$city = new City();\n$city->name = $request->input('name');\n$city->slug = Str::slug($request->input('name'));   // rome\n$city->country = $request->input('country');\n...\n$city->is_active = $request->boolean('is_active');\n$city->save();",
+        say: 'SQL: <code>insert into cities (name, slug, country, ...) values (\'Rome\', \'rome\', \'Italy\', ...)</code>' },
+      { title: 'Redirect', file: 'Admin/CityController.php → store()',
+        code: "return redirect()\n    ->route('admin.cities.index')\n    ->with('success', 'City created.');",
+        say: 'The browser goes to the list. <code>with()</code> puts a one-time message in the session; the layout shows it in green.' }
+    ],
+    result: 'Rome is saved. Ask the API <code>GET /api/cities/rome</code> with a token, and the tourist sees it right away.'
+  }
+]);
+
+/* ---------- puzzles ---------- */
+GezegenDoc.puzzle('pz1', {
+  goal: 'GET /api/cities/istanbul   (with a token)',
+  hint: 'Tip: look at the "Hidden city" timeline. This time the city is active.',
+  answer: [
+    'Request + Authorization: Bearer 1|kX93...',
+    "routes/api.php: Route::get('/cities/{city:slug}', ...)",
+    'auth:sanctum: token row found, hash matches -> user',
+    "Route model binding: City where slug = 'istanbul'",
+    'Api\\CityController::show(City $city)',
+    '$city->is_active is true -> no abort(404)',
+    'new CityResource($city)',
+    '200 JSON { "data": { "name": "Istanbul", ... } }'
+  ],
+  distractors: [
+    'AdminAuth::handle(): is an admin logged in?',
+    'Hash::check(password, $user->password)',
+    "City::query()->where('is_active', true)->orderBy('name')->get()"
+  ],
+  explain: '<b>Why the extra cards are wrong:</b> <code>AdminAuth</code> is only for <code>/admin</code> routes. <code>Hash::check</code> is only in login. The <code>where(...)->get()</code> list query is <code>index()</code>; <code>show()</code> gets its city from route model binding.'
+});
+
+GezegenDoc.puzzle('pz2', {
+  goal: 'POST /api/logout   (with a token)',
+  answer: [
+    'Request + Authorization: Bearer 1|kX93...',
+    "routes/api.php: Route::post('/logout', ...) inside auth:sanctum",
+    'auth:sanctum: token row found -> user',
+    'Api\\AuthController::logout(Request $request)',
+    '$request->user()->currentAccessToken()->delete()',
+    '200 JSON { "message": "Logged out." }'
+  ],
+  distractors: [
+    "$user->createToken('api')",
+    "Auth::guard('admin')->logout()",
+    '$request->session()->invalidate()'
+  ],
+  explain: '<b>Why the extra cards are wrong:</b> <code>createToken</code> makes a card, it doesn\'t delete one. <code>Auth::guard(\'admin\')->logout()</code> and <code>session()->invalidate()</code> belong to the <b>admin</b> logout: the API has no session, only tokens.'
+});
+
+GezegenDoc.puzzle('pz3', {
+  goal: 'PUT /admin/cities/3   (admin renames the city in the form)',
+  hint: 'HTML forms can only send GET or POST. <code>@method(\'PUT\')</code> adds a hidden <code>_method=PUT</code> field, and Laravel treats it as PUT.',
+  answer: [
+    'Form POST with _method=PUT, _token, session cookie',
+    "routes/admin.php: Route::put('/cities/{city}', ...) inside admin.auth",
+    'web middleware: session started, CSRF _token checked',
+    "AdminAuth::handle(): Auth::guard('admin')->check() is true",
+    'Admin\\CityController::update(Request $request, City $city)   // City id 3',
+    "$request->validate([... Rule::unique('cities', 'name')->ignore($city->id) ...])",
+    "$city->name = ...; $city->slug = Str::slug(...); $city->save();",
+    "redirect()->route('admin.cities.index')->with('success', 'City updated.')"
+  ],
+  distractors: [
+    'auth:sanctum: read the Bearer token',
+    'new CityResource($city)',
+    'abort(404) because is_active is false'
+  ],
+  explain: '<b>Why the extra cards are wrong:</b> the admin panel uses the session, not Sanctum, and answers with a redirect, not a Resource. <code>is_active</code> only matters to the <b>tourist</b> API: an admin can edit hidden cities. <code>ignore($city->id)</code> lets the city keep its own name without failing "unique".'
+});
+</script>
+</body>
+</html>
