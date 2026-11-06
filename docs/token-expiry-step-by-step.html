@@ -1,0 +1,464 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Token Expiry by Hand</title>
+<link rel="stylesheet" href="assets/doc.css">
+<style>
+  .sim-state { font-family: Consolas, monospace; font-size: 14px; background: var(--code); padding: 8px 12px; border-radius: 8px; margin: 10px 0; line-height: 1.8; }
+  .sim-log { max-height: 260px; overflow-y: auto; }
+  .sim-log div { font-family: Consolas, monospace; font-size: 13.5px; padding: 3px 8px; border-left: 3px solid var(--line); margin: 3px 0; }
+  .sim-log .ok { border-color: var(--green); }
+  .sim-log .no { border-color: var(--red); color: var(--red); }
+  .sim-opts { display: flex; gap: 16px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; font-size: 15px; }
+  .sim-opts select { font: inherit; padding: 3px 6px; border-radius: 6px; border: 1px solid var(--line); background: var(--card); color: var(--text); }
+</style>
+</head>
+<body>
+<main>
+
+<h1>Token expiry by hand: 7 days + "kicked out when idle"</h1>
+<p class="muted">6 steps. Do them in order. Tick "Done" after each one; this page remembers it.</p>
+
+<div id="progress"><div class="track"><div class="fill"></div></div><div class="label"></div></div>
+
+<div class="card">
+  <b>Where we start</b>
+  <ul>
+    <li>You finished <a href="build-auth-step-by-step.html">build-auth-step-by-step.html</a>: register, login, me, logout work.</li>
+    <li>In <code>AuthController</code> the token is made with <code>$user->createToken('api')</code>. That token <b>never expires</b>. The column <code>expires_at</code> in <code>personal_access_tokens</code> stays empty (<code>null</code>).</li>
+  </ul>
+  <b>Where we end</b>
+  <ul>
+    <li>A token dies <b>for sure after 7 days</b> (hard limit).</li>
+    <li>A token also dies after <b>60 minutes without being used</b> (idle limit). Every request starts the 60 minutes again, so an active tourist is never kicked out.</li>
+  </ul>
+</div>
+
+<div class="tip">Open a terminal in <code>D:\C11\projects\gezegen\gezegen-backend-new</code>. Every command below runs there.</div>
+
+<!-- ============================================================ -->
+<h2 style="border-top:0">First: the two clocks</h2>
+
+<p>A login card can have <b>two</b> different timers. They answer two different questions.</p>
+
+<div class="table-wrap"><table>
+  <tr><th></th><th>Hard limit</th><th>Idle limit</th></tr>
+  <tr><td>Question</td><td>"When does the card die <b>for sure</b>?"</td><td>"When does it die if nobody <b>uses</b> it?"</td></tr>
+  <tr><td>Clock starts</td><td>At login. Never restarts.</td><td>At login, and <b>restarts on every request</b>.</td></tr>
+  <tr><td>Where it is saved</td><td>Column <code>expires_at</code></td><td>Column <code>last_used_at</code></td></tr>
+  <tr><td>Sanctum by default</td><td>Empty = never dies</td><td>No rule at all</td></tr>
+  <tr><td>Blade (admin panel) by default</td><td>No rule</td><td>Yes: <code>SESSION_LIFETIME=120</code> in <code>.env</code> (table <code>sessions</code>, column <code>last_activity</code>)</td></tr>
+</table></div>
+
+<p>We use <b>both</b>. Why both? Only the idle limit is dangerous: a stolen token that is used every hour would live forever. Only the hard limit is annoying: a tourist who is busy is thrown out at exactly 1 hour. Together: busy people stay in, but nothing lives longer than 7 days.</p>
+
+<h3>Play with it before you write any code</h3>
+<div class="card" id="sim">
+  <div class="sim-opts">
+    <label><input type="checkbox" id="sim-idle" checked> Idle limit (60 min)</label>
+    <label>Hard limit
+      <select id="sim-hard">
+        <option value="60">1 hour</option>
+        <option value="10080" selected>7 days</option>
+        <option value="0">none (expires_at = null)</option>
+      </select>
+    </label>
+  </div>
+  <div class="row">
+    <button class="primary" id="sim-req" type="button">Send request</button>
+    <button id="sim-10" type="button">Wait 10 min</button>
+    <button id="sim-50" type="button">Wait 50 min</button>
+    <button id="sim-61" type="button">Wait 61 min</button>
+    <button id="sim-day" type="button">Wait 1 day</button>
+    <button id="sim-reset" type="button">Reset (new login)</button>
+  </div>
+  <div class="sim-state" id="sim-state"></div>
+  <div class="sim-log" id="sim-log"></div>
+</div>
+<p class="small muted">Try this: keep "Wait 50 min" then "Send request" again and again. With only the hard limit "1 hour" you are out after the second round. With "7 days" + idle you stay in, until day 7 ends. Then switch idle off and wait 1 day: the token still lives. That is the danger.</p>
+
+<!-- ============================================================ -->
+<section class="step" data-step="1">
+<h2>Step 1. register(): give the token a 7-day hard limit</h2>
+
+<span class="label-why">Why</span>
+<p><code>createToken()</code> has three parameters: the name, the abilities, and <b>the end time</b>. Until now you only gave the name, so the end time was <code>null</code> (never). The third parameter fills the <code>expires_at</code> column.</p>
+
+<span class="label-do">Do</span>
+<p>Open <code>app/Http/Controllers/Api/AuthController.php</code>. In <code>register()</code> find step 3:</p>
+<pre><code>        // 3. Make a token (Sanctum saves a hashed copy in personal_access_tokens)
+        $token = $user->createToken('api')->plainTextToken;</code></pre>
+<p>and change it to:</p>
+<pre class="copy"><code>        // 3. Make a token. It stops working for sure after 7 days (the expires_at column).
+        $token = $user->createToken('api', expiresAt: now()->addDays(7))->plainTextToken;</code></pre>
+
+<table>
+  <tr><th>Code</th><th>Meaning</th></tr>
+  <tr><td><code>now()->addDays(7)</code></td><td>Right now + 7 days. You can write <code>addHours(12)</code>, <code>addMinutes(30)</code> too.</td></tr>
+  <tr><td><code>expiresAt:</code></td><td>A <b>named argument</b> (PHP 8). It says "this value is for the parameter called <code>expiresAt</code>". That way we skip the second parameter and do not need to write <code>['*']</code>.</td></tr>
+</table>
+
+<span class="label-check">Check</span>
+<p>Nothing to see until a new token is made. Do step 2 first, then check both together.</p>
+</section>
+
+<!-- ============================================================ -->
+<section class="step" data-step="2">
+<h2>Step 2. login(): the same line</h2>
+
+<span class="label-why">Why</span>
+<p>A token is made in two places: when you register and when you log in. If you change only one, tokens from the other place never expire.</p>
+
+<span class="label-do">Do</span>
+<p>In <code>login()</code> find step 4:</p>
+<pre><code>        // 4. Make a token
+        $token = $user->createToken('api')->plainTextToken;</code></pre>
+<p>and change it to:</p>
+<pre class="copy"><code>        // 4. Make a token. It stops working for sure after 7 days (the expires_at column).
+        $token = $user->createToken('api', expiresAt: now()->addDays(7))->plainTextToken;</code></pre>
+
+<span class="label-check">Check</span>
+<p>Log in again (Bruno or <code>curl</code>), then ask the database:</p>
+<pre class="copy"><code>php artisan tinker --execute="echo Laravel\Sanctum\PersonalAccessToken::latest('id')->first()->expires_at;"</code></pre>
+<p>You see a time <b>7 days from now</b> (in UTC). Or open the table <code>personal_access_tokens</code> in pgAdmin: the newest row has <code>expires_at</code> filled.</p>
+
+<div class="warn"><b>Old tokens keep their old value.</b> A token made before this change still has <code>expires_at = null</code> and will never get a limit. Always log in again to test. (To clean up: <code>php artisan migrate:fresh --seed</code> deletes all tokens.)</div>
+</section>
+
+<!-- ============================================================ -->
+<section class="step" data-step="3">
+<h2>Step 3. The idle limit: use last_used_at</h2>
+
+<span class="label-why">Why</span>
+<p>Now the second clock. Sanctum already writes the time of every request into <code>last_used_at</code> (you can watch it change in the table). But it never <i>reads</i> that column to decide anything. Sanctum has one open door for us: <code>Sanctum::authenticateAccessTokensUsing()</code>. We give it a small function. Sanctum calls it on <b>every request that has a token</b> and asks: "Sanctum says <code>$isValid</code>. Do you agree?"</p>
+
+<p>This works because of the <b>order</b> inside Sanctum's <code>Guard.php</code> (<a href="../vendor/laravel/sanctum/src/Guard.php">vendor/laravel/sanctum/src/Guard.php</a>, function <code>__invoke</code>):</p>
+<ol class="chain">
+  <li><code>isValidAccessToken($accessToken)</code>: our function runs here, <code>last_used_at</code> still holds the <b>previous</b> request's time.</li>
+  <li><code>updateLastUsedAt($accessToken)</code>: only now <code>last_used_at</code> becomes "now".</li>
+</ol>
+<p>If it were the other way round, <code>last_used_at</code> would always be "now" and the rule would never fire.</p>
+
+<span class="label-do">Do</span>
+<p>Open <code>app/Providers/AppServiceProvider.php</code>. Add the <code>use</code> line at the top and the whole block inside <code>boot()</code>. The file becomes:</p>
+<pre class="copy"><code>&lt;?php
+
+namespace App\Providers;
+
+use Illuminate\Pagination\Paginator;
+use Illuminate\Support\ServiceProvider;
+use Laravel\Sanctum\Sanctum;
+
+class AppServiceProvider extends ServiceProvider
+{
+    /**
+     * Register any application services.
+     */
+    public function register(): void
+    {
+        //
+    }
+
+    /**
+     * Bootstrap any application services.
+     */
+    public function boot(): void
+    {
+        // Pagination links ({{ $cities->links() }}) use Bootstrap 5 HTML.
+        Paginator::useBootstrapFive();
+
+        // A token also dies after 60 minutes of NOT being used.
+        // Sanctum writes last_used_at on every request, so an active user is never logged out.
+        Sanctum::authenticateAccessTokensUsing(function ($accessToken, bool $isValid) {
+            // Sanctum already said no (for example the 7 days are over)? Then the answer is no.
+            if (! $isValid) {
+                return false;
+            }
+
+            // Never used yet? Count from the moment the token was created.
+            $lastSeen = $accessToken->last_used_at ?? $accessToken->created_at;
+
+            return $lastSeen->gt(now()->subMinutes(60));
+        });
+    }
+}</code></pre>
+
+<h3>Read it line by line</h3>
+<div class="table-wrap"><table>
+  <tr><th>Line</th><th>What it means</th></tr>
+  <tr><td><code>function ($accessToken, bool $isValid)</code></td><td><code>$accessToken</code> is the database row (the <code>personal_access_tokens</code> record). <code>$isValid</code> is Sanctum's own answer: it already checked <code>expires_at</code> (the 7-day hard limit) for us.</td></tr>
+  <tr><td><code>if (! $isValid) return false;</code></td><td>We never say "yes" when Sanctum said "no". Our rule can only make things <b>stricter</b>, never looser. That is why the 7-day limit still works.</td></tr>
+  <tr><td><code>$accessToken->last_used_at ?? $accessToken->created_at</code></td><td><code>??</code> = "if the left side is empty, use the right side". A brand new token has never been used, so <code>last_used_at</code> is <code>null</code>. Then we count from <code>created_at</code>. <b>Without this</b> the first request crashes with <code>Call to a member function gt() on null</code>.</td></tr>
+  <tr><td><code>now()->subMinutes(60)</code></td><td>"60 minutes ago".</td></tr>
+  <tr><td><code>$lastSeen->gt(...)</code></td><td><code>gt</code> = "greater than" = "is newer than". <code>last_used_at</code> is a Carbon date object because Sanctum's model casts it (<code>'last_used_at' => 'datetime'</code>), so <code>gt</code> works.</td></tr>
+  <tr><td><code>return true / false</code></td><td><code>true</code> = card accepted. <code>false</code> = Laravel answers <b>401</b>, exactly as if there was no token.</td></tr>
+</table></div>
+
+<p class="small muted">Cost: Sanctum does one <code>UPDATE</code> on <code>personal_access_tokens</code> per request to save <code>last_used_at</code>. For a learning project that is fine.</p>
+
+<span class="label-check">Check</span>
+<p>Run <code>php artisan route:list</code>. If it prints the list, there is no typo in the file. The real proof is the tests in step 5.</p>
+</section>
+
+<!-- ============================================================ -->
+<section class="step" data-step="4">
+<h2>Step 4. Look at config/sanctum.php (change nothing)</h2>
+
+<span class="label-why">Why</span>
+<p>Two settings in this file can silently break our rules. You must know them, but you must <b>not</b> change them.</p>
+
+<span class="label-do">Do</span>
+<p>Open <code>config/sanctum.php</code> and check:</p>
+<div class="table-wrap"><table>
+  <tr><th>Setting</th><th>Must be</th><th>Why</th></tr>
+  <tr><td><code>'expiration' => null,</code></td><td><code>null</code></td><td>This is Sanctum's own "all tokens die after N minutes since <b>creation</b>". If you write 60 here, <b>every</b> token dies 60 minutes after login, active or not. Two competing hard limits are confusing. We use <code>expires_at</code> from step 1 and 2 instead.</td></tr>
+  <tr><td><code>'last_used_at'</code></td><td>The line must <b>not exist</b> (or be <code>true</code>)</td><td>Sanctum reads <code>config('sanctum.last_used_at', true)</code>: if the key is missing, tracking is <b>on</b>. If someone writes <code>'last_used_at' => false</code>, the column is never updated and our idle rule would throw <b>everyone</b> out 60 minutes after login.</td></tr>
+</table></div>
+
+<span class="label-check">Check</span>
+<pre class="copy"><code>php artisan tinker --execute="var_dump(config('sanctum.expiration'), config('sanctum.last_used_at', true));"</code></pre>
+<pre><code>NULL
+bool(true)</code></pre>
+</section>
+
+<!-- ============================================================ -->
+<section class="step" data-step="5">
+<h2>Step 5. Tests: travel in time</h2>
+
+<span class="label-why">Why</span>
+<p>You can't wait 7 days to check a 7-day rule. Laravel tests can <b>move the clock</b>: <code>$this->travel(50)->minutes()</code> makes the app believe 50 minutes passed. The moves add up: two <code>travel(50)</code> calls = 100 minutes.</p>
+
+<span class="label-do">Do</span>
+<pre class="copy"><code>php artisan make:test TokenExpiryTest</code></pre>
+<p>Open <code>tests/Feature/TokenExpiryTest.php</code> and replace everything with:</p>
+<pre class="copy"><code>&lt;?php
+
+namespace Tests\Feature;
+
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Laravel\Sanctum\PersonalAccessToken;
+use Tests\TestCase;
+
+class TokenExpiryTest extends TestCase
+{
+    use RefreshDatabase;
+
+    /**
+     * Log in as "ali" and give back the plain token.
+     */
+    private function login(): string
+    {
+        User::factory()->create(['username' => 'ali', 'password' => 'secret123']);
+
+        return $this->postJson('/api/login', ['username' => 'ali', 'password' => 'secret123'])
+            ->assertOk()
+            ->json('token');
+    }
+
+    /**
+     * Call /api/me with the token.
+     * forgetGuards(): inside one test Laravel keeps the user in memory between requests.
+     * A real server starts fresh on every request, so we make the test do the same.
+     */
+    private function me(string $token)
+    {
+        $this->app['auth']->forgetGuards();
+
+        return $this->withToken($token)->getJson('/api/me');
+    }
+
+    public function test_token_gets_a_seven_day_limit(): void
+    {
+        $this->login();
+
+        $expiresAt = PersonalAccessToken::first()->expires_at;
+
+        $this->assertTrue($expiresAt->between(now()->addDays(7)->subMinute(), now()->addDays(7)->addMinute()));
+    }
+
+    public function test_active_user_stays_logged_in(): void
+    {
+        $token = $this->login();
+
+        $this->travel(50)->minutes();
+        $this->me($token)->assertOk();
+
+        // 100 minutes after login, but only 50 minutes after the last use
+        $this->travel(50)->minutes();
+        $this->me($token)->assertOk();
+    }
+
+    public function test_user_who_waits_more_than_an_hour_is_logged_out(): void
+    {
+        $token = $this->login();
+
+        $this->travel(61)->minutes();
+        $this->me($token)->assertUnauthorized();
+    }
+
+    public function test_seven_days_is_a_hard_limit_even_for_an_active_user(): void
+    {
+        $token = $this->login();
+
+        // Use the token every 55 minutes (never idle for 60) until just before day 7
+        $steps = intdiv(7 * 24 * 60, 55);
+
+        for ($i = 0; $i < $steps; $i++) {
+            $this->travel(55)->minutes();
+            $this->me($token)->assertOk();
+        }
+
+        // One more step passes the 7 days. The user was active, but expires_at wins.
+        $this->travel(55)->minutes();
+        $this->me($token)->assertUnauthorized();
+    }
+}</code></pre>
+
+<table>
+  <tr><th>Test</th><th>What it proves</th></tr>
+  <tr><td><code>test_token_gets_a_seven_day_limit</code></td><td>Steps 1-2 work: <code>expires_at</code> is about 7 days away.</td></tr>
+  <tr><td><code>test_active_user_stays_logged_in</code></td><td>Step 3 works: 100 minutes after login is fine if the user was active 50 minutes ago.</td></tr>
+  <tr><td><code>test_user_who_waits_more_than_an_hour_is_logged_out</code></td><td>Step 3 works the other way: 61 minutes of silence = 401.</td></tr>
+  <tr><td><code>test_seven_days_is_a_hard_limit_...</code></td><td>The hard limit beats activity: a user who is never idle is still out after 7 days. (55 minutes is under 60, so the <b>idle</b> rule cannot be the reason for the 401.)</td></tr>
+</table>
+
+<span class="label-check">Check</span>
+<pre class="copy"><code>php artisan test --filter=TokenExpiryTest</code></pre>
+<pre><code>Tests:  4 passed</code></pre>
+<p class="small muted">If <code>CityApiTest</code> fails when you run all tests, that is not from this guide: it is step 9 of <a href="build-auth-step-by-step.html">build-auth-step-by-step.html</a> (the city tests must send a token).</p>
+</section>
+
+<!-- ============================================================ -->
+<section class="step" data-step="6">
+<h2>Step 6. Try it with your own hands</h2>
+
+<span class="label-do">Do</span>
+<p>Waiting 60 minutes is boring, so shorten the idle rule <b>temporarily</b>. In <code>AppServiceProvider.php</code> change</p>
+<pre><code>return $lastSeen->gt(now()->subMinutes(60));</code></pre>
+<p>to</p>
+<pre><code>return $lastSeen->gt(now()->subMinutes(1));   // TEMPORARY: put 60 back after the test!</code></pre>
+<p>Then (Bruno, <code>Accept: application/json</code> header on every request):</p>
+<ol>
+  <li><code>POST /api/login</code> with <code>{"username":"tourist","password":"password"}</code>. Copy the token.</li>
+  <li>Open the table <code>personal_access_tokens</code>. The newest row: <code>expires_at</code> = 7 days from now, <code>last_used_at</code> = empty.</li>
+  <li><code>GET /api/me</code> with the Bearer token → <b>200</b>. Refresh the table: <code>last_used_at</code> is filled.</li>
+  <li>Send <code>/api/me</code> again, a few times, every 20 seconds → always <b>200</b>. Watch <code>last_used_at</code> move forward each time. The active user is never thrown out.</li>
+  <li>Now do nothing for <b>70 seconds</b>. Send <code>/api/me</code> → <b>401</b>.</li>
+  <li>Look at the table again: <code>last_used_at</code> did <b>not</b> change on the 401 request. (A card that is refused is not "used".)</li>
+  <li>Log in again → new token → works again.</li>
+</ol>
+<div class="warn"><b>Put <code>subMinutes(60)</code> back</b> when you are done, then run <code>php artisan test --filter=TokenExpiryTest</code> once more. The tests check 60.</div>
+
+<span class="label-check">Check</span>
+<p>Step 5 gave 401 after about 70 seconds and 200 every time before that? You built both clocks yourself. 🎉</p>
+</section>
+
+<!-- ============================================================ -->
+<h2>If something goes wrong</h2>
+<div class="table-wrap"><table>
+  <tr><th>You see</th><th>Reason</th><th>Fix</th></tr>
+  <tr><td>500 <code>Call to a member function gt() on null</code></td><td>The <code>?? $accessToken->created_at</code> part is missing</td><td>Step 3</td></tr>
+  <tr><td>Everybody gets 401 exactly 60 minutes after login, even when active</td><td><code>'last_used_at' => false</code> in <code>config/sanctum.php</code>, so the column is never updated</td><td>Step 4: remove that line</td></tr>
+  <tr><td>Active user is still thrown out after 1 hour</td><td>The token was made before the change, or <code>addHour()</code> is still in the controller, or <code>'expiration' => 60</code> in the config</td><td>Steps 1, 2, 4. Then log in again.</td></tr>
+  <tr><td><code>expires_at</code> is empty in the table</td><td>That token came from <code>register()</code> or <code>login()</code> without the third parameter, or it is an old token</td><td>Steps 1 and 2, then log in again</td></tr>
+  <tr><td><code>Class "Laravel\Sanctum\Sanctum" not found</code></td><td>Sanctum is not installed (<code>composer require laravel/sanctum</code>)</td><td>Do <a href="build-auth-step-by-step.html">build-auth-step-by-step.html</a> first</td></tr>
+  <tr><td>A test says 401 where it expects 200 (in the loop)</td><td><code>forgetGuards()</code> is missing in the <code>me()</code> helper</td><td>Step 5</td></tr>
+  <tr><td>Test: <code>Failed asserting that false is true</code> on the 7-day test</td><td>The <code>expires_at</code> is not 7 days away: steps 1-2 not done, or a different number of days</td><td>Steps 1 and 2</td></tr>
+</table></div>
+
+<h2>Expired tokens stay in the table</h2>
+<p>A token that is too old is only <b>refused</b>, not deleted. The rows pile up. Sanctum has a cleaning command:</p>
+<pre class="copy"><code>php artisan sanctum:prune-expired --hours=24</code></pre>
+<p>It deletes tokens whose <code>expires_at</code> passed more than 24 hours ago. To run it every day, add to <code>routes/console.php</code>:</p>
+<pre class="copy"><code>use Illuminate\Support\Facades\Schedule;
+
+Schedule::command('sanctum:prune-expired --hours=24')->daily();</code></pre>
+<p class="small muted">Scheduled commands run only when <code>php artisan schedule:work</code> (or a cron job) is running. Not needed for learning. Note: this command looks at <code>expires_at</code> only, so a token that died of <b>idleness</b> stays in the table until its 7 days are over (plus the 24 hours you gave to <code>--hours</code>).</p>
+
+<h2>What you touched</h2>
+<div class="table-wrap"><table>
+  <tr><th>Step</th><th>File</th><th>What</th></tr>
+  <tr><td>1, 2</td><td><code>app/Http/Controllers/Api/AuthController.php</code></td><td>changed: <code>createToken('api', expiresAt: now()->addDays(7))</code> in <code>register()</code> and <code>login()</code></td></tr>
+  <tr><td>3</td><td><code>app/Providers/AppServiceProvider.php</code></td><td>changed: <code>Sanctum::authenticateAccessTokensUsing()</code> in <code>boot()</code></td></tr>
+  <tr><td>4</td><td><code>config/sanctum.php</code></td><td>not changed (just checked)</td></tr>
+  <tr><td>5</td><td><code>tests/Feature/TokenExpiryTest.php</code></td><td>new</td></tr>
+</table></div>
+
+<p>Next time on the Vue day: when any request gets <b>401</b>, Vue deletes the saved token and sends the tourist to the login page. That is all the frontend has to know about these two clocks.</p>
+
+</main>
+
+<script src="assets/doc.js"></script>
+<script>
+/* ---------- the two-clocks simulator (same rules as the PHP code in step 3) ---------- */
+(function () {
+  var t = 0;          // minutes since login
+  var lastSeen = 0;   // minute of the last accepted request (starts at login = created_at)
+  var idleBox = document.getElementById('sim-idle');
+  var hardSel = document.getElementById('sim-hard');
+  var stateEl = document.getElementById('sim-state');
+  var logEl = document.getElementById('sim-log');
+
+  function fmt(min) {
+    var d = Math.floor(min / 1440), h = Math.floor((min % 1440) / 60), m = min % 60;
+    var out = [];
+    if (d) { out.push(d + ' d'); }
+    if (h) { out.push(h + ' h'); }
+    if (m || !out.length) { out.push(m + ' min'); }
+    return out.join(' ');
+  }
+
+  function hard() { return parseInt(hardSel.value, 10); }
+
+  function draw() {
+    var hl = hard();
+    stateEl.textContent =
+      'time since login : ' + fmt(t) + '\n' +
+      'last_used_at     : ' + fmt(lastSeen) + ' after login  (idle for ' + fmt(t - lastSeen) + ')\n' +
+      'expires_at       : ' + (hl ? fmt(hl) + ' after login' : 'null (never)');
+    stateEl.style.whiteSpace = 'pre-wrap';
+  }
+
+  function log(ok, text) {
+    var row = document.createElement('div');
+    row.className = ok ? 'ok' : 'no';
+    row.textContent = '[' + fmt(t) + '] ' + text;
+    logEl.insertBefore(row, logEl.firstChild);
+    while (logEl.children.length > 14) { logEl.removeChild(logEl.lastChild); }
+  }
+
+  function request() {
+    var hl = hard();
+    var hardOk = hl === 0 || t < hl;                        // Sanctum: expires_at is not in the past
+    var idleOk = !idleBox.checked || (t - lastSeen) < 60;   // our rule: last_used_at newer than 60 min ago
+    if (hardOk && idleOk) {
+      lastSeen = t;                                         // Sanctum then saves last_used_at = now
+      log(true, '200 OK   (last_used_at = now)');
+    } else if (!hardOk) {
+      log(false, '401      expires_at is in the past (hard limit)');
+    } else {
+      log(false, '401      not used for ' + fmt(t - lastSeen) + ' (idle limit)');
+    }
+    draw();
+  }
+
+  function wait(min) { t += min; draw(); }
+
+  function reset() { t = 0; lastSeen = 0; logEl.innerHTML = ''; draw(); }
+
+  document.getElementById('sim-req').addEventListener('click', request);
+  document.getElementById('sim-10').addEventListener('click', function () { wait(10); });
+  document.getElementById('sim-50').addEventListener('click', function () { wait(50); });
+  document.getElementById('sim-61').addEventListener('click', function () { wait(61); });
+  document.getElementById('sim-day').addEventListener('click', function () { wait(1440); });
+  document.getElementById('sim-reset').addEventListener('click', reset);
+  hardSel.addEventListener('change', reset);
+  idleBox.addEventListener('change', reset);
+  draw();
+})();
+</script>
+</body>
+</html>
