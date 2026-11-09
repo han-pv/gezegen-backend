@@ -1,0 +1,415 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Day 2 - User Profile</title>
+<link rel="stylesheet" href="assets/doc.css">
+</head>
+<body>
+<main>
+
+<h1>Day 2: User profile, avatar upload, change password</h1>
+<p class="muted">Gezegen backend. Read it top to bottom. Press every Play button. Do the puzzles at the end.</p>
+
+<div class="card">
+  <b>Today we built:</b>
+  <ul>
+    <li><b>Edit profile</b>: the tourist changes <code>name</code> and <code>phone</code>.</li>
+    <li><b>Avatar</b>: upload a picture, replace it, remove it. The file goes to the <code>public</code> disk.</li>
+    <li><b>Change password</b>: needs the old password. Other devices are logged out.</li>
+  </ul>
+  <p class="small">Main things to learn: <b>file upload</b>, <b><code>storage:link</code></b>, <b><code>$request->user()</code></b>.</p>
+  <ol class="toc">
+    <li><a href="#user">Who is "the user"? (<code>$request->user()</code>)</a></li>
+    <li><a href="#db">Two new columns</a></li>
+    <li><a href="#upload">How a file upload works</a></li>
+    <li><a href="#storage">Disks and <code>storage:link</code></a></li>
+    <li><a href="#password">Change password</a></li>
+    <li><a href="#routes">All routes of today</a></li>
+    <li><a href="#watch">Watch the requests travel</a></li>
+    <li><a href="#quiz">Quick questions</a></li>
+    <li><a href="#game">Chain game</a></li>
+    <li><a href="#try">Try it yourself</a></li>
+    <li><a href="#files">Files we made</a></li>
+  </ol>
+</div>
+
+<!-- ============================================================ -->
+<h2 id="user">1. Who is "the user"? <code>$request->user()</code></h2>
+
+<p>On day 1 the key card (token) told us <i>who</i> is knocking. Today we use that <b>every time</b>.</p>
+
+<p>Look at the profile routes. There is <b>no <code>{id}</code></b> in them: not <code>/users/5/profile</code>, only <code>/profile</code>.
+Which user? The one who owns the token. Sanctum finds the token row, finds the user, and hands it to us:</p>
+
+<pre><code>$user = $request->user();   // the User model of the token owner</code></pre>
+
+<div class="tip">
+  <b>Why this is also about safety.</b> If the URL had an id (<code>PUT /api/users/5</code>), a bad person could write 6, 7, 8...
+  and change other people's profiles. With <code>$request->user()</code> there is nothing to guess.
+  You can only ever change <b>yourself</b>.
+</div>
+
+<p>Same trick for the token: <code>$request->user()->currentAccessToken()</code> is the card used in <i>this</i> request.
+We use it in "change password" to keep this device logged in.</p>
+
+<!-- ============================================================ -->
+<h2 id="db">2. Two new columns</h2>
+
+<p>We did <b>not</b> edit the old users migration. The table already exists (and in a real project it has real data).
+We add a <b>new</b> migration that changes the table:</p>
+
+<pre><code>Schema::table('users', function (Blueprint $table) {
+    $table->string('phone', 30)->nullable()->after('username');
+    $table->string('avatar')->nullable()->after('phone');
+});</code></pre>
+
+<div class="table-wrap"><table>
+  <tr><th>Column</th><th>Example</th><th>Meaning</th></tr>
+  <tr><td><code>phone</code></td><td>+993 61 123456</td><td>Optional. <code>nullable</code> because old users have none.</td></tr>
+  <tr><td><code>avatar</code></td><td>avatars/Gk2x9a...jpg</td><td>Only the <b>path</b> of the file, never the file itself. <code>null</code> = no picture.</td></tr>
+</table></div>
+
+<div class="tip">
+  <b>Rule:</b> the database keeps the <b>path</b> (a short text). The picture lives on the disk.
+  Never put image bytes in the database.
+</div>
+
+<p>The API never shows the raw path. <code>UserResource</code> turns it into a full URL:</p>
+<pre><code>'phone' =&gt; $this-&gt;phone,
+'avatar_url' =&gt; $this-&gt;avatar ? Storage::disk('public')-&gt;url($this-&gt;avatar) : null,</code></pre>
+<p>Result: <code>"avatar_url": "http://127.0.0.1:8000/storage/avatars/Gk2x9a...jpg"</code> or <code>null</code>.</p>
+
+<!-- ============================================================ -->
+<h2 id="upload">3. How a file upload works</h2>
+
+<p>JSON cannot carry a picture well. A file is sent as <b><code>multipart/form-data</code></b>: the body has many parts, one of them is the file.
+In Bruno / Postman choose <b>Body → Multipart Form</b>, add a field called <code>avatar</code>, type <b>File</b>.</p>
+
+<div class="warn">
+  <b>Why is the avatar route <code>POST</code> and not <code>PUT</code>?</b>
+  PHP does not read a multipart body on PUT requests. A file sent with PUT arrives <b>empty</b>.
+  Rule: <b>upload = POST</b>. (The Vue app in day 8 will send <code>FormData</code> with POST.)
+</div>
+
+<h3>The 3 steps in <code>updateAvatar()</code></h3>
+<div class="cols">
+  <div class="col"><b>1. Validate</b><span class="type">the rules</span><br>
+    <code>required|image|mimes:jpg,jpeg,png,webp|max:2048</code><br>
+    <span class="small">Must be there, must really be a picture (Laravel looks inside the file, not only at the name), only these types, at most 2048 KB.</span></div>
+  <div class="col"><b>2. Store</b><span class="type">the file</span><br>
+    <code>$request->file('avatar')->store('avatars', 'public')</code><br>
+    <span class="small">Saves to <code>storage/app/public/avatars/</code> with a <b>random name</b>, and returns the path. Random name = no clash, and nobody can overwrite another file with a clever filename.</span></div>
+  <div class="col"><b>3. Remember &amp; clean</b><span class="type">the path</span><br>
+    <code>Storage::disk('public')->delete($old)</code> then <code>$user->avatar = $path</code><br>
+    <span class="small">Delete the old file, or the disk fills with pictures nobody sees.</span></div>
+</div>
+
+<p>Removing the avatar (<code>DELETE /api/profile/avatar</code>) = delete the file + set <code>avatar</code> to <code>null</code>.</p>
+
+<!-- ============================================================ -->
+<h2 id="storage">4. Disks and <code>storage:link</code></h2>
+
+<p>Laravel saves files through <b>disks</b> (<code>config/filesystems.php</code>). Two matter to us:</p>
+<div class="table-wrap"><table>
+  <tr><th>Disk</th><th>Folder</th><th>Can the browser open the files?</th></tr>
+  <tr><td><code>local</code> (default)</td><td><code>storage/app/private</code></td><td><b>No.</b> Private. Good for secret files.</td></tr>
+  <tr><td><code>public</code></td><td><code>storage/app/public</code></td><td><b>Yes, after <code>storage:link</code>.</b> Good for avatars, hotel photos.</td></tr>
+</table></div>
+
+<p>Here is the problem. The web server only shows what is inside the <code>public/</code> folder. But our file is in <code>storage/app/public/</code>, outside it.
+The fix is a <b>shortcut</b> (symbolic link):</p>
+
+<pre><code>php artisan storage:link
+
+public/storage   ──shortcut──▶   storage/app/public</code></pre>
+
+<p>Now <code>http://127.0.0.1:8000/storage/avatars/x.jpg</code> opens <code>storage/app/public/avatars/x.jpg</code>.</p>
+
+<div class="warn">
+  <ul>
+    <li>Run <code>storage:link</code> <b>once on every machine</b> (your laptop, the server). The shortcut is in <code>.gitignore</code> (<code>/public/storage</code>), so git does not carry it.</li>
+    <li>The URL starts with <code>APP_URL</code> from <code>.env</code>. If <code>APP_URL</code> is wrong, the picture links are wrong.</li>
+    <li>Picture link gives 404 but the file exists? You forgot <code>storage:link</code>.</li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<h2 id="password">5. Change password</h2>
+
+<p><code>PUT /api/profile/password</code> with <code>current_password</code>, <code>password</code>, <code>password_confirmation</code>.</p>
+
+<div class="table-wrap"><table>
+  <tr><th>Rule</th><th>Why</th></tr>
+  <tr><td><code>current_password</code></td><td>Built-in rule: checks the typed password against the logged-in user. A stolen token alone cannot change the password.</td></tr>
+  <tr><td><code>min:8|confirmed</code></td><td>Same as register. <code>confirmed</code> looks for <code>password_confirmation</code>.</td></tr>
+  <tr><td><code>different:current_password</code></td><td>New must not equal old.</td></tr>
+</table></div>
+
+<p>Then:</p>
+<pre><code>$user-&gt;password = $request-&gt;input('password');   // the "hashed" cast hashes it
+$user-&gt;save();
+
+$user-&gt;tokens()-&gt;where('id', '!=', $user-&gt;currentAccessToken()-&gt;id)-&gt;delete();</code></pre>
+
+<div class="tip">
+  <b>Why delete the other tokens?</b> Say someone stole your password and logged in on their phone. You change the password,
+  but their token still works! Deleting all <i>other</i> tokens throws them out. The current device keeps its token, so the user stays logged in.
+  This is the day 1 question "login on phone and laptop = two tokens" in action.
+</div>
+
+<!-- ============================================================ -->
+<h2 id="routes">6. All routes of today</h2>
+<p>All are inside the <code>auth:sanctum</code> group. No token = 401.</p>
+<div class="table-wrap"><table>
+  <tr><th>Method + URL</th><th>Body</th><th>Method in controller</th><th>Answer</th></tr>
+  <tr><td><code>PUT /api/profile</code></td><td>JSON: name, phone</td><td><code>update()</code></td><td>200 user</td></tr>
+  <tr><td><code>POST /api/profile/avatar</code></td><td>multipart: avatar (file)</td><td><code>updateAvatar()</code></td><td>200 user (with <code>avatar_url</code>)</td></tr>
+  <tr><td><code>DELETE /api/profile/avatar</code></td><td>none</td><td><code>destroyAvatar()</code></td><td>200 user (<code>avatar_url: null</code>)</td></tr>
+  <tr><td><code>PUT /api/profile/password</code></td><td>JSON: current_password, password, password_confirmation</td><td><code>updatePassword()</code></td><td>200 <code>{ "message": "Password changed." }</code></td></tr>
+</table></div>
+<p class="muted small">Errors: <b>401</b> no token, <b>422</b> validation failed (JSON with the field errors).</p>
+
+<!-- ============================================================ -->
+<h2 id="watch">7. Watch the requests travel</h2>
+<p>Pick a request. Press <b>Play</b> (or <b>Next step</b>). Every box is a real line in our code.</p>
+<div class="card" id="tl"></div>
+
+<!-- ============================================================ -->
+<h2 id="quiz">8. Quick questions</h2>
+<p class="muted">Think first, then click.</p>
+
+<details class="q"><summary>Why is there no <code>{id}</code> in <code>/api/profile</code>?</summary>
+The user is found from the token with <code>$request->user()</code>. With no id in the URL, nobody can try to edit someone else's profile.</details>
+
+<details class="q"><summary>The upload works, the file is in <code>storage/app/public/avatars</code>, but the <code>avatar_url</code> gives 404. Why?</summary>
+<code>php artisan storage:link</code> was not run on this machine. Without the shortcut <code>public/storage</code>, the web server cannot see the folder.</details>
+
+<details class="q"><summary>A tourist uploads <code>virus.exe</code> renamed to <code>cat.jpg</code>. What happens?</summary>
+422. The <code>image</code> and <code>mimes</code> rules look at the real content of the file, not only at the name.</details>
+
+<details class="q"><summary>Why does the avatar route use POST and not PUT?</summary>
+PHP does not fill the request with multipart data on PUT, so the file would be missing. Uploads use POST.</details>
+
+<details class="q"><summary>The user uploads a new avatar. Why do we delete the old file?</summary>
+Every upload makes a new random file name. Without deleting, old pictures stay on the disk forever.</details>
+
+<details class="q"><summary>Where do we keep the picture: in the database or on the disk?</summary>
+On the disk. The database only keeps the path (<code>avatars/xxx.jpg</code>).</details>
+
+<details class="q"><summary>Why must the user type the current password to change it?</summary>
+A token can be stolen or a phone left unlocked. The old password proves it is really the owner.</details>
+
+<details class="q"><summary>After the password change, the old phone gets 401 but the laptop still works. Why?</summary>
+We deleted every token except the one used for the change (<code>currentAccessToken()</code>). The laptop made the request, so its token stays.</details>
+
+<!-- ============================================================ -->
+<h2 id="game">9. Chain game</h2>
+<p>Two <b>solved</b> chains. Read them, then build the next ones yourself.</p>
+
+<h3>Solved 1: <code>PUT /api/profile</code> (with a token)</h3>
+<ol class="chain">
+  <li>Request: <code>PUT /api/profile</code> + <code>Authorization: Bearer ...</code> + JSON <code>{ "name": "Aydyn", "phone": "+993 61 123456" }</code></li>
+  <li><code>routes/api.php</code>: <code>Route::put('/profile', [ProfileController::class, 'update'])</code> inside <code>auth:sanctum</code></li>
+  <li><code>auth:sanctum</code>: token found → user</li>
+  <li><code>Api\ProfileController::update()</code></li>
+  <li><code>$request->validate([...])</code></li>
+  <li><code>$user = $request->user()</code>, set <code>name</code> and <code>phone</code>, <code>$user->save()</code></li>
+  <li><code>new UserResource($user)</code></li>
+  <li>200 JSON <code>{ "data": { ... } }</code></li>
+</ol>
+
+<h3>Solved 2: <code>DELETE /api/profile/avatar</code></h3>
+<ol class="chain">
+  <li>Request: <code>DELETE /api/profile/avatar</code> + Bearer token</li>
+  <li><code>routes/api.php</code>: <code>Route::delete('/profile/avatar', ...)</code> inside <code>auth:sanctum</code></li>
+  <li><code>auth:sanctum</code>: token found → user</li>
+  <li><code>Api\ProfileController::destroyAvatar()</code></li>
+  <li><code>Storage::disk('public')->delete($user->avatar)</code></li>
+  <li><code>$user->avatar = null; $user->save()</code></li>
+  <li>200 JSON with <code>"avatar_url": null</code></li>
+</ol>
+
+<h3>Your turn 1</h3>
+<div id="pz1"></div>
+<h3>Your turn 2</h3>
+<div id="pz2"></div>
+
+<!-- ============================================================ -->
+<h2 id="try">10. Try it yourself</h2>
+<div class="card">
+<b>Start</b>
+<pre><code>cd gezegen-backend-new
+php artisan migrate            # adds phone + avatar to users
+php artisan storage:link       # the shortcut public/storage (once per machine)
+php artisan serve              # http://127.0.0.1:8000</code></pre>
+
+<p>Use Bruno or Postman. Header <code>Accept: application/json</code> always. Log in first (<code>tourist</code> / <code>password</code>) and use the token as <b>Bearer Token</b>.</p>
+<ol>
+  <li><code>PUT /api/profile</code>, no token → <b>401</b>.</li>
+  <li><code>PUT /api/profile</code> with <code>{"name":"Aydyn","phone":"+993 61 123456"}</code> → 200, new name. Look at the <code>users</code> table.</li>
+  <li>Same with <code>"phone":"abc"</code> → <b>422</b>, error on <code>phone</code>.</li>
+  <li><code>POST /api/profile/avatar</code>, Body → Multipart, field <code>avatar</code> = a jpg → 200, copy <code>avatar_url</code>, open it in the browser. You see the picture.</li>
+  <li>Look into <code>storage/app/public/avatars</code>. One file. Upload another → still one file (the old one was deleted).</li>
+  <li>Upload a <code>.pdf</code> or a 5 MB picture → <b>422</b>.</li>
+  <li>Delete <code>public/storage</code>, open the <code>avatar_url</code> again → 404. Run <code>php artisan storage:link</code> → works again.</li>
+  <li><code>DELETE /api/profile/avatar</code> → <code>avatar_url</code> is <code>null</code>, the file is gone.</li>
+  <li>Log in twice (two tokens). With token A: <code>PUT /api/profile/password</code>. Then token B → <b>401</b>, token A → still 200.</li>
+</ol>
+
+<b>Tests</b>
+<pre><code>php artisan test --filter=ProfileApiTest      # 8 tests</code></pre>
+<p class="small muted">These tests use <code>Storage::fake('public')</code>: files go to a temporary folder, so your real <code>storage</code> stays clean.</p>
+</div>
+
+<div class="warn">
+  <b>Known problem from day 1:</b> <code>CityApiTest</code> (2 tests) fails with 401, because the cities routes are behind the token
+  since day 1 and the tests send no token. Evening homework: fix them with <code>Sanctum::actingAs(User::factory()->create())</code> (see <code>ProfileApiTest</code> for the example).
+</div>
+
+<!-- ============================================================ -->
+<h2 id="files">11. Files we made or changed today</h2>
+<div class="table-wrap"><table>
+  <tr><th>File</th><th>What</th></tr>
+  <tr><td><code>database/migrations/2026_11_09_100000_add_phone_and_avatar_to_users_table.php</code></td><td>New columns <code>phone</code>, <code>avatar</code></td></tr>
+  <tr><td><code>app/Http/Controllers/Api/ProfileController.php</code></td><td>update, updateAvatar, destroyAvatar, updatePassword</td></tr>
+  <tr><td><code>app/Http/Resources/UserResource.php</code></td><td>Added <code>phone</code> and <code>avatar_url</code></td></tr>
+  <tr><td><code>routes/api.php</code></td><td>4 new routes in the <code>auth:sanctum</code> group</td></tr>
+  <tr><td><code>tests/Feature/ProfileApiTest.php</code></td><td>8 tests</td></tr>
+  <tr><td><code>php artisan storage:link</code></td><td>Shortcut <code>public/storage</code> → <code>storage/app/public</code> (not in git)</td></tr>
+</table></div>
+
+</main>
+
+<script src="assets/doc.js"></script>
+<script>
+GezegenDoc.timeline('tl', [
+  {
+    label: 'Change name and phone',
+    request: 'PUT /api/profile\nAuthorization: Bearer 1|kX93...\n{ "name": "Aydyn", "phone": "+993 61 123456" }',
+    steps: [
+      { title: 'Router finds the route', file: 'routes/api.php',
+        code: "Route::put('/profile', [ProfileController::class, 'update']);",
+        say: 'Inside the <code>auth:sanctum</code> group. There is no <code>{id}</code>: the user comes from the token.' },
+      { title: 'Sanctum checks the token', file: 'auth:sanctum',
+        say: 'Finds the token row, the hash matches, so the user is known. A wrong or missing token would stop here with <b>401</b>.', },
+      { title: 'Check the input', file: 'Api/ProfileController.php → update()',
+        code: "$request->validate([\n    'name' => 'required|string|max:255',\n    'phone' => ['nullable', 'string', 'max:30', 'regex:/^\\+?[0-9 ()-]{6,30}$/'],\n]);",
+        say: 'Phone can be empty, but if it is there it must look like a phone number. Else <b>422</b>.' },
+      { title: 'Get the user and save', file: 'Api/ProfileController.php → update()',
+        code: "$user = $request->user();\n$user->name = $request->input('name');\n$user->phone = $request->input('phone');\n$user->save();",
+        say: 'SQL: <code>update users set name = ..., phone = ... where id = 1</code>' },
+      { title: 'Answer', file: 'Api/ProfileController.php → update()',
+        code: "return new UserResource($user);",
+        say: '200 OK with <code>{ "data": { id, name, username, phone, avatar_url, created_at } }</code>. No password.' }
+    ],
+    result: 'The profile is changed. Only the owner of the token could do it.'
+  },
+  {
+    label: 'Upload avatar',
+    request: 'POST /api/profile/avatar\nAuthorization: Bearer 1|kX93...\nmultipart/form-data: avatar = me.jpg (300 KB)',
+    steps: [
+      { title: 'Router finds the route', file: 'routes/api.php',
+        code: "Route::post('/profile/avatar', [ProfileController::class, 'updateAvatar']);",
+        say: 'POST, because PHP does not read files on PUT.' },
+      { title: 'Check the file', file: 'Api/ProfileController.php → updateAvatar()',
+        code: "$request->validate([\n    'avatar' => 'required|image|mimes:jpg,jpeg,png,webp|max:2048',\n]);",
+        say: 'Picture? Right type? Smaller than 2 MB? If not: <b>422</b>, and nothing is saved on the disk.' },
+      { title: 'Store the new file', file: 'Api/ProfileController.php → updateAvatar()',
+        code: "$path = $request->file('avatar')->store('avatars', 'public');",
+        say: 'Laravel saves <code>storage/app/public/avatars/Gk2x9a....jpg</code> (random name) and gives back <code>avatars/Gk2x9a....jpg</code>.' },
+      { title: 'Delete the old file', file: 'Api/ProfileController.php → updateAvatar()',
+        code: "if ($user->avatar !== null) {\n    Storage::disk('public')->delete($user->avatar);\n}",
+        say: 'First upload: <code>avatar</code> is <code>null</code>, nothing to delete.' },
+      { title: 'Save the path', file: 'Api/ProfileController.php → updateAvatar()',
+        code: "$user->avatar = $path;\n$user->save();",
+        say: 'The database keeps only the short path.' },
+      { title: 'Answer', file: 'UserResource',
+        code: "'avatar_url' => $this->avatar\n    ? Storage::disk('public')->url($this->avatar)\n    : null,",
+        say: '200 OK with <code>"avatar_url": "http://127.0.0.1:8000/storage/avatars/Gk2x9a....jpg"</code>. The browser asks that URL; <code>public/storage</code> (the shortcut) leads to the file.' }
+    ],
+    result: 'The app shows the picture from <code>avatar_url</code>.'
+  },
+  {
+    label: 'Change password',
+    request: 'PUT /api/profile/password\nAuthorization: Bearer 2|Qp71...\n{ "current_password": "password", "password": "new-pass-123", "password_confirmation": "new-pass-123" }',
+    steps: [
+      { title: 'Router finds the route', file: 'routes/api.php',
+        code: "Route::put('/profile/password', [ProfileController::class, 'updatePassword']);",
+        say: 'Token 2 is the laptop. The user also has token 1 (phone).' },
+      { title: 'Check the input', file: 'Api/ProfileController.php → updatePassword()',
+        code: "$request->validate([\n    'current_password' => 'required|string|current_password',\n    'password' => 'required|string|min:8|confirmed|different:current_password',\n]);",
+        say: 'Wrong old password: <b>422</b> with an error on <code>current_password</code>. Stop.', },
+      { title: 'Save the new password', file: 'Api/ProfileController.php → updatePassword()',
+        code: "$user->password = $request->input('password');\n$user->save();",
+        say: 'The <code>hashed</code> cast in the User model hashes it. The plain text is never saved.' },
+      { title: 'Throw out other devices', file: 'Api/ProfileController.php → updatePassword()',
+        code: "$user->tokens()\n    ->where('id', '!=', $user->currentAccessToken()->id)\n    ->delete();",
+        say: 'SQL: <code>delete from personal_access_tokens where tokenable_id = 1 and id != 2</code>. Token 1 (phone) is gone. Token 2 stays.' },
+      { title: 'Answer', file: 'Api/ProfileController.php → updatePassword()',
+        code: "return response()->json(['message' => 'Password changed.']);",
+        say: '200 OK.' }
+    ],
+    result: 'The laptop is still logged in. The phone now gets <b>401</b> and must log in with the new password.'
+  },
+  {
+    label: 'Bad file (422)',
+    request: 'POST /api/profile/avatar\nAuthorization: Bearer 1|kX93...\nmultipart/form-data: avatar = cv.pdf',
+    steps: [
+      { title: 'Router and Sanctum', file: 'routes/api.php',
+        say: 'Route found, token OK.' },
+      { title: 'Check the file', file: 'Api/ProfileController.php → updateAvatar()',
+        code: "'avatar' => 'required|image|mimes:jpg,jpeg,png,webp|max:2048'",
+        say: 'A PDF is not an <code>image</code>. Laravel stops and answers <b>422</b>: <code>{ "message": "The avatar field must be an image.", "errors": { "avatar": [...] } }</code>.', state: 'stop' },
+      { title: 'Store the file', file: 'Api/ProfileController.php → updateAvatar()',
+        code: "$request->file('avatar')->store('avatars', 'public');",
+        say: 'Never reached.' }
+    ],
+    result: 'Nothing saved, nothing deleted. The old avatar is untouched.'
+  }
+]);
+
+GezegenDoc.puzzle('pz1', {
+  goal: 'POST /api/profile/avatar   (with a token, a jpg file)',
+  hint: 'Look at the "Upload avatar" timeline. Validate first, then store, then clean the old one.',
+  answer: [
+    'Request + Authorization: Bearer ... + multipart avatar=me.jpg',
+    "routes/api.php: Route::post('/profile/avatar', ...) inside auth:sanctum",
+    'auth:sanctum: token found -> user',
+    'Api\\ProfileController::updateAvatar(Request $request)',
+    "$request->validate(['avatar' => 'required|image|...|max:2048'])",
+    "$request->file('avatar')->store('avatars', 'public')",
+    "Storage::disk('public')->delete($user->avatar)  (old file)",
+    '$user->avatar = $path; $user->save()',
+    'new UserResource($user) with avatar_url',
+    '200 JSON { "data": { ..., "avatar_url": "http://.../storage/avatars/..." } }'
+  ],
+  distractors: [
+    'Route::put(\'/profile/avatar\', ...)  (PHP cannot read files on PUT)',
+    'Store the image bytes in the users table'
+  ],
+  explain: 'Validate <b>before</b> storing, so a bad file never reaches the disk. The old file is removed after the new one is stored, so a failed upload never leaves the user without a picture.'
+});
+
+GezegenDoc.puzzle('pz2', {
+  goal: 'PUT /api/profile/password   (wrong current_password)',
+  hint: 'The chain stops early. What answer does the app get?',
+  answer: [
+    'Request + Authorization: Bearer ... + JSON current_password="wrong", password="new-pass-123"',
+    "routes/api.php: Route::put('/profile/password', ...) inside auth:sanctum",
+    'auth:sanctum: token found -> user',
+    'Api\\ProfileController::updatePassword(Request $request)',
+    "$request->validate([... 'current_password' => '...|current_password' ...]) fails",
+    '422 JSON { "message": "...", "errors": { "current_password": [...] } }'
+  ],
+  distractors: [
+    '$user->password = $request->input(\'password\'); $user->save()',
+    '$user->tokens()->where(...)->delete()',
+    '401 JSON { "message": "Unauthenticated." }'
+  ],
+  explain: 'The user <b>is</b> logged in (the token is good), so it is not 401. The input is bad, so it is <b>422</b>. Validation fails before anything is saved or deleted.'
+});
+</script>
+</body>
+</html>

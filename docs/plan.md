@@ -6,7 +6,7 @@ Every day: **morning** read the doc of the day + play the chain game,
 | Day | Topic | Main thing to learn | Status |
 |---|---|---|---|
 | 1 | Sanctum + register/login + **City** (API read, admin CRUD) | Request life: route -> middleware -> controller -> model -> resource. Token vs session. | done |
-| 2 | **User profile**: update name/phone, avatar upload, change password | File upload, `storage:link`, `$request->user()` | |
+| 2 | **User profile**: update name/phone, avatar upload, change password | File upload, `storage:link`, `$request->user()` | done |
 | 3 | **Hotels + hotel images** (API read with filters, admin CRUD) | `belongsTo` / `hasMany`, query filters, pagination | |
 | 4 | **Reviews**: rating, comment, photos, replies | Policies (only the owner can edit), `parent_id`, average rating | |
 | 5 | **Airports + Flights**: search (from, to, date, passengers) | Building a search query, dates | |

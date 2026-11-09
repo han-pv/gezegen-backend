@@ -83,6 +83,7 @@ public/css, public/js           Bootstrap 5 + Bootstrap Icons (no build step)
 docs/
   assets/doc.css, doc.js        shared doc engine (theme, timeline, chain game)
   day-1-sanctum-and-cities.html
+  day-2-user-profile.html
   plan.md
   project-structure.md          (this file)
 ```
@@ -109,6 +110,8 @@ Every table has `id`, `created_at`, `updated_at` unless noted.
 | name | string | |
 | username | string | unique, used to log in (no email in this project) |
 | password | string | hashed |
+| phone | string(30) | nullable (day 2) |
+| avatar | string | nullable, path on the `public` disk, e.g. `avatars/x.jpg` (day 2) |
 | remember_token | string | nullable |
 
 ### personal_access_tokens (made by Sanctum)
