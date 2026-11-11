@@ -37,7 +37,7 @@
                     @forelse($reviews as $review)
                         <tr>
                             <td>{{ $review->hotel->name }}</td>
-                            <td>{{ $review->user->name }}</td>
+                            <td><a href="{{ route('admin.users.show', $review->user) }}" class="text-decoration-none">{{ $review->user->name }}</a></td>
                             <td>
                                 <span class="badge {{ $review->isReply() ? 'text-bg-info' : 'text-bg-primary' }}">
                                     {{ $review->isReply() ? 'Reply' : 'Review' }}
@@ -48,11 +48,14 @@
                             <td>{{ $review->images_count }}</td>
                             <td>{{ $review->created_at->format('Y-m-d H:i') }}</td>
                             <td class="text-end">
-                                <form method="POST" action="{{ route('admin.reviews.destroy', $review) }}" onsubmit="return confirm('Delete this review?')">
-                                    @csrf
-                                    @method('DELETE')
-                                    <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
-                                </form>
+                                <div class="d-inline-flex gap-1">
+                                    <a href="{{ route('admin.reviews.show', $review) }}" class="btn btn-sm btn-outline-primary">Open</a>
+                                    <form method="POST" action="{{ route('admin.reviews.destroy', $review) }}" onsubmit="return confirm('Delete this review?')">
+                                        @csrf
+                                        @method('DELETE')
+                                        <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+                                    </form>
+                                </div>
                             </td>
                         </tr>
                     @empty

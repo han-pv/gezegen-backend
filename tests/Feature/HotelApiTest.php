@@ -4,6 +4,9 @@ namespace Tests\Feature;
 
 use App\Models\City;
 use App\Models\Hotel;
+use Database\Seeders\CitySeeder;
+use Database\Seeders\HotelSeeder;
+use Database\Seeders\ReviewSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -56,7 +59,8 @@ class HotelApiTest extends TestCase
 
     public function test_seeders_work_and_ratings_are_calculated(): void
     {
-        $this->seed();
+        // Named seeders, not DatabaseSeeder: that one is edited by hand to seed only part of the data.
+        $this->seed([CitySeeder::class, HotelSeeder::class, ReviewSeeder::class]);
 
         $this->assertGreaterThan(0, Hotel::query()->count());
         $this->getJson('/api/hotels')->assertOk()->assertJsonPath('data.0.reviews_count', 2);

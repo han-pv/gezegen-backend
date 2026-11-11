@@ -20,7 +20,9 @@
                 </button>
                 <a class="navbar-brand" href="{{ route('admin.dashboard') }}">Gezegen</a>
             </div>
-            <span class="navbar-text">{{ auth('admin')->user()->name }}</span>
+            <a href="{{ route('admin.profile') }}" class="navbar-text text-decoration-none">
+                <i class="bi bi-person-circle me-1"></i>{{ auth('admin')->user()->name }}
+            </a>
         </div>
     </nav>
 
@@ -40,6 +42,12 @@
                         <a href="{{ route('admin.dashboard') }}"
                            class="nav-link {{ request()->routeIs('admin.dashboard') ? 'active' : 'text-dark' }}">
                             <i class="bi bi-speedometer2 me-2"></i>Dashboard
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a href="{{ route('admin.users.index') }}"
+                           class="nav-link {{ request()->routeIs('admin.users.*') ? 'active' : 'text-dark' }}">
+                            <i class="bi bi-people me-2"></i>Users
                         </a>
                     </li>
                     <li class="nav-item">

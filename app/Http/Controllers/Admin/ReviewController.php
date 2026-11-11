@@ -30,6 +30,17 @@ class ReviewController extends Controller
     }
 
     /**
+     * GET /admin/reviews/{review}
+     * The full text, the rating, the photos and the replies (with their photos).
+     */
+    public function show(Review $review)
+    {
+        $review->load(['hotel', 'user', 'images', 'parent.user', 'replies.user', 'replies.images']);
+
+        return view('admin.reviews.show', ['review' => $review]);
+    }
+
+    /**
      * DELETE /admin/reviews/{review}
      * Removes the replies and photo files too, then updates the hotel rating.
      */

@@ -64,7 +64,9 @@ app/
         DashboardController.php index
         CityController.php      index, create, store, edit, update, destroy
         HotelController.php     index, create, store, edit, update, destroy (cover + gallery)
-        ReviewController.php    index, destroy
+        ReviewController.php    index, show, destroy
+        UserController.php      index, show, destroy
+        ProfileController.php   show, updatePassword (the admin's own page)
     Middleware/
       AdminAuth.php             "admin logged in?" else -> /admin/login
       AdminGuest.php            "already logged in?" -> /admin
@@ -87,7 +89,9 @@ resources/views/docs/api.blade.php   API docs page (/docs)
 public/js/api-docs.js                Draws the page from openapi.json (offline, no libraries)
   cities/index.blade.php  cities/form.blade.php
   hotels/index.blade.php  hotels/form.blade.php
-  reviews/index.blade.php
+  reviews/index.blade.php  reviews/show.blade.php  reviews/_card.blade.php
+  users/index.blade.php  users/show.blade.php
+  profile.blade.php
 routes/
   api.php      /api/...
   admin.php    /admin/...
@@ -98,6 +102,7 @@ docs/
   day-1-sanctum-and-cities.html
   day-2-user-profile.html
   day-3-4-hotels-and-reviews.md
+  admin-users-reviews-profile.md
   openapi.json                  API docs source (page at /docs, import into Bruno)
   plan.md
   project-structure.md          (this file)
@@ -245,7 +250,13 @@ Every table has `id`, `created_at`, `updated_at` unless noted.
 | GET | `/admin/hotels/{hotel}/edit` | admin.hotels.edit | HotelController@edit |
 | PUT | `/admin/hotels/{hotel}` | admin.hotels.update | HotelController@update |
 | DELETE | `/admin/hotels/{hotel}` | admin.hotels.destroy | HotelController@destroy |
+| GET | `/admin/profile` | admin.profile | ProfileController@show |
+| PUT | `/admin/profile/password` | admin.profile.password | ProfileController@updatePassword |
+| GET | `/admin/users` | admin.users.index | UserController@index |
+| GET | `/admin/users/{user}` | admin.users.show | UserController@show |
+| DELETE | `/admin/users/{user}` | admin.users.destroy | UserController@destroy |
 | GET | `/admin/reviews` | admin.reviews.index | ReviewController@index |
+| GET | `/admin/reviews/{review}` | admin.reviews.show | ReviewController@show |
 | DELETE | `/admin/reviews/{review}` | admin.reviews.destroy | ReviewController@destroy |
 
 ---
