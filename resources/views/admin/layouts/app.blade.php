@@ -48,6 +48,18 @@
                             <i class="bi bi-geo-alt me-2"></i>Cities
                         </a>
                     </li>
+                    <li class="nav-item">
+                        <a href="{{ route('admin.hotels.index') }}"
+                           class="nav-link {{ request()->routeIs('admin.hotels.*') ? 'active' : 'text-dark' }}">
+                            <i class="bi bi-building me-2"></i>Hotels
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a href="{{ route('admin.reviews.index') }}"
+                           class="nav-link {{ request()->routeIs('admin.reviews.*') ? 'active' : 'text-dark' }}">
+                            <i class="bi bi-chat-square-text me-2"></i>Reviews
+                        </a>
+                    </li>
                 </ul>
 
                 <form method="POST" action="{{ route('admin.logout') }}" class="mt-auto pt-3">

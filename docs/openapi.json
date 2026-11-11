@@ -1,0 +1,535 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Gezegen API",
+    "version": "1.0.0",
+    "description": "REST API of the Gezegen travel app (JSON).\n\n**Open** endpoints need no token. **Locked** endpoints (lock icon) need the header `Authorization: Bearer <token>`.\nGet a token from `POST /register` or `POST /login`, then send it in the header of every locked request.\n\nTokens do not expire (`sanctum.expiration = null`) until `POST /logout` deletes them.\n\nErrors under `/api/*` are always JSON: `401` no/invalid token, `403` not allowed, `404` not found, `422` validation failed.\n\nThis file is the single source of truth: `docs/openapi.json`. Import it into Bruno (Import collection, OpenAPI). Add every new endpoint here; a test fails when a route is missing."
+  },
+  "servers": [
+    {
+      "url": "{baseUrl}/api",
+      "variables": { "baseUrl": { "default": "http://127.0.0.1:8000" } }
+    }
+  ],
+  "tags": [
+    { "name": "Auth", "description": "Register, login, who am I, logout" },
+    { "name": "Profile", "description": "The logged-in user's own data (all locked)" },
+    { "name": "Cities", "description": "Open, read only" },
+    { "name": "Hotels", "description": "Open, read only. Writing hotels is done in the admin panel." },
+    { "name": "Reviews", "description": "Reading is open. Writing needs a token. Edit and delete: only the author." }
+  ],
+  "paths": {
+    "/register": {
+      "post": {
+        "tags": ["Auth"],
+        "summary": "Create an account",
+        "description": "Creates a tourist account and returns a token. The plain token is shown only now.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/RegisterRequest" },
+              "example": { "name": "Aman Berdiyev", "username": "aman", "password": "secret123", "password_confirmation": "secret123" }
+            }
+          }
+        },
+        "responses": {
+          "201": { "description": "Account created", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AuthResponse" } } } },
+          "422": { "$ref": "#/components/responses/ValidationError" }
+        }
+      }
+    },
+    "/login": {
+      "post": {
+        "tags": ["Auth"],
+        "summary": "Log in",
+        "description": "Checks username and password and returns a NEW token (every login makes another token).",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/LoginRequest" },
+              "example": { "username": "tourist", "password": "password" }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Logged in", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AuthResponse" } } } },
+          "401": { "description": "Wrong username or password", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" }, "example": { "message": "Username or password is wrong." } } } },
+          "422": { "$ref": "#/components/responses/ValidationError" }
+        }
+      }
+    },
+    "/me": {
+      "get": {
+        "tags": ["Auth"],
+        "summary": "Who am I",
+        "description": "Returns the user that owns the token.",
+        "security": [{ "bearerAuth": [] }],
+        "responses": {
+          "200": { "description": "The current user", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/UserEnvelope" } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" }
+        }
+      }
+    },
+    "/logout": {
+      "post": {
+        "tags": ["Auth"],
+        "summary": "Log out",
+        "description": "Deletes the token used for this request. It stops working. Other devices keep their tokens.",
+        "security": [{ "bearerAuth": [] }],
+        "responses": {
+          "200": { "description": "Logged out", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" }, "example": { "message": "Logged out." } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" }
+        }
+      }
+    },
+    "/profile": {
+      "put": {
+        "tags": ["Profile"],
+        "summary": "Change name and phone",
+        "security": [{ "bearerAuth": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/ProfileRequest" },
+              "example": { "name": "Aman B.", "phone": "+993 61 123456" }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Updated user", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/UserEnvelope" } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "422": { "$ref": "#/components/responses/ValidationError" }
+        }
+      }
+    },
+    "/profile/avatar": {
+      "post": {
+        "tags": ["Profile"],
+        "summary": "Upload an avatar",
+        "description": "Send `multipart/form-data`. The picture is cropped to 400x400 and saved as WebP. The old avatar is deleted.",
+        "security": [{ "bearerAuth": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": ["avatar"],
+                "properties": {
+                  "avatar": { "type": "string", "format": "binary", "description": "jpg, jpeg, png or webp, max 2 MB" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Updated user (see avatar_url)", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/UserEnvelope" } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "422": { "$ref": "#/components/responses/ValidationError" }
+        }
+      },
+      "delete": {
+        "tags": ["Profile"],
+        "summary": "Remove the avatar",
+        "security": [{ "bearerAuth": [] }],
+        "responses": {
+          "200": { "description": "Updated user (avatar_url is null)", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/UserEnvelope" } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" }
+        }
+      }
+    },
+    "/profile/password": {
+      "put": {
+        "tags": ["Profile"],
+        "summary": "Change the password",
+        "description": "Needs the current password. All OTHER tokens of this user are deleted (other devices are logged out). This token stays valid.",
+        "security": [{ "bearerAuth": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/PasswordRequest" },
+              "example": { "current_password": "password", "password": "newsecret123", "password_confirmation": "newsecret123" }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Changed", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" }, "example": { "message": "Password changed." } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "422": { "$ref": "#/components/responses/ValidationError" }
+        }
+      }
+    },
+    "/cities": {
+      "get": {
+        "tags": ["Cities"],
+        "summary": "List cities",
+        "description": "All active cities, A to Z. No pagination.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Cities",
+            "content": { "application/json": { "schema": { "type": "object", "properties": { "data": { "type": "array", "items": { "$ref": "#/components/schemas/City" } } } } } }
+          }
+        }
+      }
+    },
+    "/cities/{slug}": {
+      "get": {
+        "tags": ["Cities"],
+        "summary": "One city",
+        "security": [],
+        "parameters": [{ "$ref": "#/components/parameters/Slug" }],
+        "responses": {
+          "200": { "description": "The city", "content": { "application/json": { "schema": { "type": "object", "properties": { "data": { "$ref": "#/components/schemas/City" } } } } } },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/hotels": {
+      "get": {
+        "tags": ["Hotels"],
+        "summary": "List hotels",
+        "description": "Active hotels in active cities, with filters and pagination (12 per page by default). A wrong filter value answers 422.",
+        "security": [],
+        "parameters": [
+          { "name": "city", "in": "query", "schema": { "type": "string" }, "description": "City slug", "example": "istanbul" },
+          { "name": "stars", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 5 }, "description": "Exact number of stars" },
+          { "name": "min_rating", "in": "query", "schema": { "type": "number", "minimum": 0, "maximum": 5 }, "description": "rating_avg is at least this" },
+          { "name": "q", "in": "query", "schema": { "type": "string", "maxLength": 100 }, "description": "Part of the hotel name" },
+          { "name": "sort", "in": "query", "schema": { "type": "string", "enum": ["name", "rating", "stars"], "default": "name" }, "description": "`rating` and `stars` are highest first" },
+          { "name": "per_page", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 50, "default": 12 } },
+          { "name": "page", "in": "query", "schema": { "type": "integer", "minimum": 1, "default": 1 } }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of hotels (city is included, images are not)",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/HotelPage" } } }
+          },
+          "422": { "$ref": "#/components/responses/ValidationError" }
+        }
+      }
+    },
+    "/hotels/{slug}": {
+      "get": {
+        "tags": ["Hotels"],
+        "summary": "One hotel",
+        "description": "Includes the city and the gallery (`images`, ordered by sort_order). A hidden hotel answers 404.",
+        "security": [],
+        "parameters": [{ "$ref": "#/components/parameters/Slug" }],
+        "responses": {
+          "200": { "description": "The hotel", "content": { "application/json": { "schema": { "type": "object", "properties": { "data": { "$ref": "#/components/schemas/Hotel" } } } } } },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/hotels/{slug}/reviews": {
+      "get": {
+        "tags": ["Reviews"],
+        "summary": "List reviews of a hotel",
+        "description": "Main reviews only, newest first, 10 per page. Every review has its `replies`.",
+        "security": [],
+        "parameters": [
+          { "$ref": "#/components/parameters/Slug" },
+          { "name": "page", "in": "query", "schema": { "type": "integer", "minimum": 1, "default": 1 } }
+        ],
+        "responses": {
+          "200": { "description": "A page of reviews", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ReviewPage" } } } },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      },
+      "post": {
+        "tags": ["Reviews"],
+        "summary": "Write a review",
+        "description": "Send `multipart/form-data` when you attach photos (up to 5, max 2 MB each, saved as WebP max 1200 px wide). One main review per user per hotel: a second one answers 422. The hotel's `rating_avg` and `reviews_count` are updated.",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/Slug" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": ["rating", "body"],
+                "properties": {
+                  "rating": { "type": "integer", "minimum": 1, "maximum": 5, "example": 5 },
+                  "body": { "type": "string", "maxLength": 2000, "example": "Clean rooms and a great breakfast." },
+                  "photos[]": { "type": "array", "maxItems": 5, "items": { "type": "string", "format": "binary" }, "description": "jpg, jpeg, png or webp, max 2 MB each" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": { "description": "Review created", "content": { "application/json": { "schema": { "type": "object", "properties": { "data": { "$ref": "#/components/schemas/Review" } } } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "422": { "$ref": "#/components/responses/ValidationError" }
+        }
+      }
+    },
+    "/reviews/{id}/reply": {
+      "post": {
+        "tags": ["Reviews"],
+        "summary": "Reply to a review",
+        "description": "Only one level: you cannot reply to a reply (422). A reply has no rating and does not change the hotel average. Any logged-in user can reply.",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/ReviewId" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "type": "object", "required": ["body"], "properties": { "body": { "type": "string", "maxLength": 2000 } } },
+              "example": { "body": "Thanks for the feedback!" }
+            }
+          }
+        },
+        "responses": {
+          "201": { "description": "Reply created", "content": { "application/json": { "schema": { "type": "object", "properties": { "data": { "$ref": "#/components/schemas/Review" } } } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "422": { "$ref": "#/components/responses/ValidationError" }
+        }
+      }
+    },
+    "/reviews/{id}": {
+      "put": {
+        "tags": ["Reviews"],
+        "summary": "Edit a review or reply",
+        "description": "Only the author. Others get 403. `rating` is required for a main review and not allowed for a reply. Photos cannot be changed here.",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/ReviewId" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "type": "object", "required": ["body"], "properties": { "rating": { "type": "integer", "minimum": 1, "maximum": 5 }, "body": { "type": "string", "maxLength": 2000 } } },
+              "example": { "rating": 4, "body": "Updated: still good, but noisy at night." }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Updated review", "content": { "application/json": { "schema": { "type": "object", "properties": { "data": { "$ref": "#/components/schemas/Review" } } } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "422": { "$ref": "#/components/responses/ValidationError" }
+        }
+      },
+      "delete": {
+        "tags": ["Reviews"],
+        "summary": "Delete a review or reply",
+        "description": "Only the author. Deleting a main review also deletes its replies and photo files, then the hotel rating is recalculated.",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/ReviewId" }],
+        "responses": {
+          "200": { "description": "Deleted", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" }, "example": { "message": "Review deleted." } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Paste the token from /register or /login (without the word Bearer)."
+      }
+    },
+    "parameters": {
+      "Slug": { "name": "slug", "in": "path", "required": true, "schema": { "type": "string" }, "description": "The slug, for example `istanbul`", "example": "istanbul" },
+      "ReviewId": { "name": "id", "in": "path", "required": true, "schema": { "type": "integer" }, "description": "Review id" }
+    },
+    "responses": {
+      "Unauthenticated": {
+        "description": "No token, or the token is wrong or deleted",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" }, "example": { "message": "Unauthenticated." } } }
+      },
+      "Forbidden": {
+        "description": "Logged in, but not the author",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" }, "example": { "message": "This action is unauthorized." } } }
+      },
+      "NotFound": {
+        "description": "Does not exist (or is hidden)",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" }, "example": { "message": "Not Found." } } }
+      },
+      "ValidationError": {
+        "description": "Validation failed. `errors` lists the bad fields.",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/ValidationError" },
+            "example": { "message": "The rating field is required.", "errors": { "rating": ["The rating field is required."] } }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "Message": { "type": "object", "properties": { "message": { "type": "string" } } },
+      "ValidationError": {
+        "type": "object",
+        "properties": {
+          "message": { "type": "string" },
+          "errors": { "type": "object", "additionalProperties": { "type": "array", "items": { "type": "string" } } }
+        }
+      },
+      "RegisterRequest": {
+        "type": "object",
+        "required": ["name", "username", "password", "password_confirmation"],
+        "properties": {
+          "name": { "type": "string", "maxLength": 255 },
+          "username": { "type": "string", "minLength": 3, "maxLength": 30, "description": "Letters, numbers, dash, underscore. Must be unique." },
+          "password": { "type": "string", "minLength": 8 },
+          "password_confirmation": { "type": "string", "description": "Must equal password" }
+        }
+      },
+      "LoginRequest": {
+        "type": "object",
+        "required": ["username", "password"],
+        "properties": { "username": { "type": "string" }, "password": { "type": "string" } }
+      },
+      "ProfileRequest": {
+        "type": "object",
+        "required": ["name"],
+        "properties": {
+          "name": { "type": "string", "maxLength": 255 },
+          "phone": { "type": "string", "nullable": true, "maxLength": 30, "description": "Digits, spaces, brackets, dash, optional leading +" }
+        }
+      },
+      "PasswordRequest": {
+        "type": "object",
+        "required": ["current_password", "password", "password_confirmation"],
+        "properties": {
+          "current_password": { "type": "string" },
+          "password": { "type": "string", "minLength": 8, "description": "Must differ from current_password" },
+          "password_confirmation": { "type": "string" }
+        }
+      },
+      "User": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "integer", "example": 1 },
+          "name": { "type": "string", "example": "Aman Berdiyev" },
+          "username": { "type": "string", "example": "aman" },
+          "phone": { "type": "string", "nullable": true, "example": "+993 61 123456" },
+          "avatar_url": { "type": "string", "nullable": true, "example": "http://127.0.0.1:8000/storage/avatars/abc.webp" },
+          "created_at": { "type": "string", "format": "date-time" }
+        }
+      },
+      "UserEnvelope": { "type": "object", "properties": { "data": { "$ref": "#/components/schemas/User" } } },
+      "AuthResponse": {
+        "type": "object",
+        "description": "Note: here `user` is NOT wrapped in `data`.",
+        "properties": {
+          "user": { "$ref": "#/components/schemas/User" },
+          "token": { "type": "string", "example": "1|k3Xz9...plain-text-token" }
+        }
+      },
+      "City": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "integer", "example": 2 },
+          "name": { "type": "string", "example": "Istanbul" },
+          "slug": { "type": "string", "example": "istanbul" },
+          "country": { "type": "string", "example": "Turkey" },
+          "description": { "type": "string", "nullable": true },
+          "latitude": { "type": "number", "nullable": true, "example": 41.0082376 },
+          "longitude": { "type": "number", "nullable": true, "example": 28.9783589 }
+        }
+      },
+      "Image": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "integer" },
+          "url": { "type": "string", "example": "http://127.0.0.1:8000/storage/hotels/gallery/abc.webp" }
+        }
+      },
+      "Hotel": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "integer" },
+          "name": { "type": "string", "example": "Bosphorus View Hotel" },
+          "slug": { "type": "string", "example": "bosphorus-view-hotel" },
+          "description": { "type": "string", "nullable": true },
+          "address": { "type": "string", "nullable": true },
+          "stars": { "type": "integer", "minimum": 1, "maximum": 5 },
+          "phone": { "type": "string", "nullable": true },
+          "email": { "type": "string", "nullable": true },
+          "cover_url": { "type": "string", "nullable": true },
+          "latitude": { "type": "number", "nullable": true },
+          "longitude": { "type": "number", "nullable": true },
+          "rating_avg": { "type": "number", "example": 4.5, "description": "0 when there are no reviews" },
+          "reviews_count": { "type": "integer", "example": 12, "description": "Main reviews only, replies are not counted" },
+          "city": { "$ref": "#/components/schemas/City" },
+          "images": { "type": "array", "description": "Only on GET /hotels/{slug}", "items": { "$ref": "#/components/schemas/Image" } }
+        }
+      },
+      "ReviewUser": {
+        "type": "object",
+        "description": "Only public data: no username, phone or email.",
+        "properties": {
+          "id": { "type": "integer" },
+          "name": { "type": "string" },
+          "avatar_url": { "type": "string", "nullable": true }
+        }
+      },
+      "Review": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "integer" },
+          "hotel_id": { "type": "integer" },
+          "parent_id": { "type": "integer", "nullable": true, "description": "Set = this is a reply" },
+          "rating": { "type": "integer", "nullable": true, "description": "null for replies" },
+          "body": { "type": "string" },
+          "user": { "$ref": "#/components/schemas/ReviewUser" },
+          "photos": { "type": "array", "items": { "$ref": "#/components/schemas/Image" } },
+          "replies": { "type": "array", "description": "Only on GET /hotels/{slug}/reviews and PUT", "items": { "$ref": "#/components/schemas/Review" } },
+          "created_at": { "type": "string", "format": "date-time" }
+        }
+      },
+      "PaginationLinks": {
+        "type": "object",
+        "properties": {
+          "first": { "type": "string", "nullable": true },
+          "last": { "type": "string", "nullable": true },
+          "prev": { "type": "string", "nullable": true },
+          "next": { "type": "string", "nullable": true }
+        }
+      },
+      "PaginationMeta": {
+        "type": "object",
+        "properties": {
+          "current_page": { "type": "integer" },
+          "last_page": { "type": "integer" },
+          "per_page": { "type": "integer" },
+          "total": { "type": "integer" },
+          "from": { "type": "integer", "nullable": true },
+          "to": { "type": "integer", "nullable": true }
+        }
+      },
+      "HotelPage": {
+        "type": "object",
+        "properties": {
+          "data": { "type": "array", "items": { "$ref": "#/components/schemas/Hotel" } },
+          "links": { "$ref": "#/components/schemas/PaginationLinks" },
+          "meta": { "$ref": "#/components/schemas/PaginationMeta" }
+        }
+      },
+      "ReviewPage": {
+        "type": "object",
+        "properties": {
+          "data": { "type": "array", "items": { "$ref": "#/components/schemas/Review" } },
+          "links": { "$ref": "#/components/schemas/PaginationLinks" },
+          "meta": { "$ref": "#/components/schemas/PaginationMeta" }
+        }
+      }
+    }
+  }
+}

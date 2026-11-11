@@ -15,6 +15,8 @@ class DatabaseSeeder extends Seeder
             AdminSeeder::class,
             UserSeeder::class,
             CitySeeder::class,
+            HotelSeeder::class,
+            ReviewSeeder::class,
         ]);
     }
 }

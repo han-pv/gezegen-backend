@@ -3,7 +3,7 @@
 A map of the project: tables, columns, routes, files.
 Update this file every time you add a migration, a model or a route.
 
-Last updated: Day 1 (2026-11-04)
+Last updated: Day 4 (2026-11-11). Details: [day-3-4-hotels-and-reviews.md](day-3-4-hotels-and-reviews.md)
 
 > **Right now** the Sanctum package is installed but not used: no `config/sanctum.php`, no `personal_access_tokens` table,
 > no `AuthController`, `UserResource` or `HasApiTokens`, and `/api/cities` is open.
@@ -33,6 +33,8 @@ The Vue app is a separate project: `../gezegen-frontend-new`.
 5. Routes      routes/api.php  and  routes/admin.php
 6. Tests       tests/Feature/<Thing>ApiTest.php, Admin<Thing>Test.php
 7. Doc         docs/day-N-<topic>.html
+8. API docs    docs/openapi.json   (page: /docs, drawn by public/js/api-docs.js, no CDN). Add every new API route here.
+               ApiDocsTest fails if a route is missing or its lock (token / open) is wrong.
 ```
 
 Rules:
@@ -55,18 +57,25 @@ app/
       Api/
         AuthController.php      register, login, me, logout
         CityController.php      index, show
+        HotelController.php     index (filters), show
+        ReviewController.php    index, store, reply, update, destroy
       Admin/
         LoginController.php     show, login, logout
         DashboardController.php index
         CityController.php      index, create, store, edit, update, destroy
+        HotelController.php     index, create, store, edit, update, destroy (cover + gallery)
+        ReviewController.php    index, destroy
     Middleware/
       AdminAuth.php             "admin logged in?" else -> /admin/login
       AdminGuest.php            "already logged in?" -> /admin
     Resources/
-      CityResource.php
+      CityResource.php  HotelResource.php  ReviewResource.php
       UserResource.php
+  Policies/
+    ReviewPolicy.php            only the author edits or deletes
   Models/
     Admin.php  City.php  User.php
+    Hotel.php  HotelImage.php  Review.php  ReviewImage.php
 bootstrap/app.php               middleware names, API errors as JSON
 config/auth.php                 guards: web (users), admin (admins)
 database/
@@ -74,7 +83,11 @@ database/
 resources/views/admin/
   layouts/app.blade.php         navbar + sidebar
   login.blade.php  dashboard.blade.php
+resources/views/docs/api.blade.php   API docs page (/docs)
+public/js/api-docs.js                Draws the page from openapi.json (offline, no libraries)
   cities/index.blade.php  cities/form.blade.php
+  hotels/index.blade.php  hotels/form.blade.php
+  reviews/index.blade.php
 routes/
   api.php      /api/...
   admin.php    /admin/...
@@ -84,6 +97,8 @@ docs/
   assets/doc.css, doc.js        shared doc engine (theme, timeline, chain game)
   day-1-sanctum-and-cities.html
   day-2-user-profile.html
+  day-3-4-hotels-and-reviews.md
+  openapi.json                  API docs source (page at /docs, import into Bruno)
   plan.md
   project-structure.md          (this file)
 ```
@@ -138,6 +153,45 @@ Every table has `id`, `created_at`, `updated_at` unless noted.
 | longitude | decimal(10,7) | nullable, cast float |
 | is_active | boolean | default true, false = hidden from the API |
 
+### hotels (day 3)
+
+| Column | Type | Notes |
+|---|---|---|
+| city_id | foreignId | cascade |
+| name | string | unique (checked in the admin controller) |
+| slug | string | unique |
+| description, address, phone, email | | nullable |
+| stars | tinyint | 1 to 5 |
+| cover_image | string | nullable, path on the `public` disk |
+| latitude, longitude | decimal(10,7) | nullable |
+| rating_avg | decimal(3,2) | recalculated from main reviews |
+| reviews_count | unsigned int | main reviews only |
+| is_active | boolean | false = hidden from the API |
+
+### hotel_images (day 3)
+
+| Column | Type | Notes |
+|---|---|---|
+| hotel_id | foreignId | cascade |
+| path | string | |
+| sort_order | unsigned int | |
+
+### reviews (day 4)
+
+| Column | Type | Notes |
+|---|---|---|
+| hotel_id, user_id | foreignId | cascade |
+| parent_id | foreignId | nullable. Set = reply. |
+| rating | tinyint | 1 to 5, null for replies |
+| body | text | |
+
+### review_images (day 4)
+
+| Column | Type | Notes |
+|---|---|---|
+| review_id | foreignId | cascade |
+| path | string | |
+
 ### Laravel's own tables
 
 `password_reset_tokens`, `sessions` (admin login), `cache`, `cache_locks`, `jobs`, `job_batches`, `failed_jobs`.
@@ -154,8 +208,22 @@ Every table has `id`, `created_at`, `updated_at` unless noted.
 | POST | `/api/login` | Api\AuthController@login | open |
 | GET | `/api/me` | Api\AuthController@me | token |
 | POST | `/api/logout` | Api\AuthController@logout | token |
-| GET | `/api/cities` | Api\CityController@index | token |
-| GET | `/api/cities/{city:slug}` | Api\CityController@show | token |
+| GET | `/api/cities` | Api\CityController@index | open |
+| GET | `/api/cities/{city:slug}` | Api\CityController@show | open |
+| GET | `/api/hotels` | Api\HotelController@index | open |
+| GET | `/api/hotels/{hotel:slug}` | Api\HotelController@show | open |
+| GET | `/api/hotels/{hotel:slug}/reviews` | Api\ReviewController@index | open |
+| POST | `/api/hotels/{hotel:slug}/reviews` | Api\ReviewController@store | token |
+| POST | `/api/reviews/{review}/reply` | Api\ReviewController@reply | token |
+| PUT | `/api/reviews/{review}` | Api\ReviewController@update | token, author |
+| DELETE | `/api/reviews/{review}` | Api\ReviewController@destroy | token, author |
+
+### API docs page
+
+| Method | URL | What |
+|---|---|---|
+| GET | `/docs` | Swagger-style page (reads the spec below, fully local) |
+| GET | `/docs/openapi.json` | The spec, same as `docs/openapi.json` |
 
 ### Admin
 
@@ -171,6 +239,14 @@ Every table has `id`, `created_at`, `updated_at` unless noted.
 | GET | `/admin/cities/{city}/edit` | admin.cities.edit | CityController@edit |
 | PUT | `/admin/cities/{city}` | admin.cities.update | CityController@update |
 | DELETE | `/admin/cities/{city}` | admin.cities.destroy | CityController@destroy |
+| GET | `/admin/hotels` | admin.hotels.index | HotelController@index |
+| GET | `/admin/hotels/create` | admin.hotels.create | HotelController@create |
+| POST | `/admin/hotels` | admin.hotels.store | HotelController@store |
+| GET | `/admin/hotels/{hotel}/edit` | admin.hotels.edit | HotelController@edit |
+| PUT | `/admin/hotels/{hotel}` | admin.hotels.update | HotelController@update |
+| DELETE | `/admin/hotels/{hotel}` | admin.hotels.destroy | HotelController@destroy |
+| GET | `/admin/reviews` | admin.reviews.index | ReviewController@index |
+| DELETE | `/admin/reviews/{review}` | admin.reviews.destroy | ReviewController@destroy |
 
 ---
 

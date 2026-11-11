@@ -5,6 +5,7 @@ namespace App\Models;
 use Database\Factories\CityFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class City extends Model
 {
@@ -17,6 +18,11 @@ class City extends Model
     /**
      * Turn database values into the right PHP types.
      */
+    public function hotels(): HasMany
+    {
+        return $this->hasMany(Hotel::class);
+    }
+
     protected function casts(): array
     {
         return [

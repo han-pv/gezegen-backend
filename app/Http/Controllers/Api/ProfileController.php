@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\UserResource;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
+use Intervention\Image\Laravel\Facades\Image;
 
 class ProfileController extends Controller
 {
@@ -41,7 +42,12 @@ class ProfileController extends Controller
         $user = $request->user();
 
         // Put the file in storage/app/public/avatars with a random name.
-        $path = $request->file('avatar')->store('avatars', 'public');
+        // $path = $request->file('avatar')->toWebp(quality: 80)->store('avatars', 'public');
+
+        $path = $request->image('avatar')
+            ->cover(400, 400)
+            ->toWebp()
+            ->storePublicly('avatars', 'public');
 
         // Remove the old file, so the disk does not fill with pictures nobody uses.
         if ($user->avatar !== null) {

@@ -7,8 +7,8 @@ Every day: **morning** read the doc of the day + play the chain game,
 |---|---|---|---|
 | 1 | Sanctum + register/login + **City** (API read, admin CRUD) | Request life: route -> middleware -> controller -> model -> resource. Token vs session. | done |
 | 2 | **User profile**: update name/phone, avatar upload, change password | File upload, `storage:link`, `$request->user()` | done |
-| 3 | **Hotels + hotel images** (API read with filters, admin CRUD) | `belongsTo` / `hasMany`, query filters, pagination | |
-| 4 | **Reviews**: rating, comment, photos, replies | Policies (only the owner can edit), `parent_id`, average rating | |
+| 3 | **Hotels + hotel images** (API read with filters, admin CRUD) | `belongsTo` / `hasMany`, query filters, pagination | done |
+| 4 | **Reviews**: rating, comment, photos, replies | Policies (only the owner can edit), `parent_id`, average rating | done |
 | 5 | **Airports + Flights**: search (from, to, date, passengers) | Building a search query, dates | |
 | 6 | **Bookings** up to the "Buy" button, "My bookings", cancel | `DB::transaction`, seats, status | |
 | 7 | **AI chat bot** (`openai-php/laravel` + Ollama, free and local) | Calling an outside service | |
@@ -28,3 +28,5 @@ Every day: **morning** read the doc of the day + play the chain game,
 | bookings | user_id, flight_id, code, passengers_count, total_price, status |
 | booking_passengers | booking_id, full_name, passport_number, birth_date |
 | chat_messages | user_id, role, content |
+
+Day 3 and 4 notes: [day-3-4-hotels-and-reviews.md](day-3-4-hotels-and-reviews.md)
