@@ -11,7 +11,7 @@ Every day: **morning** read the doc of the day + play the chain game,
 | 4 | **Reviews**: rating, comment, photos, replies | Policies (only the owner can edit), `parent_id`, average rating | done |
 | 5 | **Airports + Flights**: search (from, to, date, passengers) | Building a search query, dates | |
 | 6 | **Bookings** up to the "Buy" button, "My bookings", cancel | `DB::transaction`, seats, status | |
-| 7 | **AI chat bot** (`openai-php/laravel` + Ollama, free and local) | Calling an outside service | |
+| 7 | **AI chat bot** (OpenRouter free model via Laravel `Http`, `POST /api/chat`, stateless with `history`, plus read-only tool calling: `app/Services/ChatTools.php`, max 4 rounds) | Calling an outside service | in progress |
 | 8 | **Vue**: login, cities, hotels, flight search, chat. Map if time is left. | CORS, Bearer token from Vue | |
 
 ## Planned tables
@@ -30,3 +30,5 @@ Every day: **morning** read the doc of the day + play the chain game,
 | chat_messages | user_id, role, content |
 
 Day 3 and 4 notes: [day-3-4-hotels-and-reviews.md](day-3-4-hotels-and-reviews.md)
+
+Day 7 chat flow (animated, open by double click): [chat-flow-explained.html](chat-flow-explained.html)

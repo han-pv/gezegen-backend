@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\ChatController;
 use App\Http\Controllers\Api\CityController;
 use App\Http\Controllers\Api\HotelController;
 use App\Http\Controllers\Api\ProfileController;
@@ -32,6 +33,9 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/profile/avatar', [ProfileController::class, 'updateAvatar']);
     Route::delete('/profile/avatar', [ProfileController::class, 'destroyAvatar']);
     Route::put('/profile/password', [ProfileController::class, 'updatePassword']);
+
+    // AI chat bot (OpenRouter)
+    Route::post('/chat', [ChatController::class, 'send']);
 
     // Writing reviews needs a login
     Route::post('/hotels/{hotel:slug}/reviews', [ReviewController::class, 'store']);

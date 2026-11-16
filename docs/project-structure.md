@@ -56,6 +56,7 @@ app/
     Controllers/
       Api/
         AuthController.php      register, login, me, logout
+        ChatController.php      send (AI chat via OpenRouter, tool-call loop of max 4 rounds, config in config/services.php)
         CityController.php      index, show
         HotelController.php     index (filters), show
         ReviewController.php    index, store, reply, update, destroy
@@ -75,6 +76,8 @@ app/
       UserResource.php
   Policies/
     ReviewPolicy.php            only the author edits or deletes
+  Services/
+    ChatTools.php               read-only tools for the AI chat: definitions(), run()
   Models/
     Admin.php  City.php  User.php
     Hotel.php  HotelImage.php  Review.php  ReviewImage.php
@@ -103,6 +106,7 @@ docs/
   day-2-user-profile.html
   day-3-4-hotels-and-reviews.md
   admin-users-reviews-profile.md
+  chat-flow-explained.html      animated walk-through of POST /api/chat with tool calls (open by double click)
   openapi.json                  API docs source (page at /docs, import into Bruno)
   plan.md
   project-structure.md          (this file)
@@ -219,6 +223,7 @@ Every table has `id`, `created_at`, `updated_at` unless noted.
 | GET | `/api/hotels/{hotel:slug}` | Api\HotelController@show | open |
 | GET | `/api/hotels/{hotel:slug}/reviews` | Api\ReviewController@index | open |
 | POST | `/api/hotels/{hotel:slug}/reviews` | Api\ReviewController@store | token |
+| POST | `/api/chat` | Api\ChatController@send | token |
 | POST | `/api/reviews/{review}/reply` | Api\ReviewController@reply | token |
 | PUT | `/api/reviews/{review}` | Api\ReviewController@update | token, author |
 | DELETE | `/api/reviews/{review}` | Api\ReviewController@destroy | token, author |

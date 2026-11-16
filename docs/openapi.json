@@ -16,7 +16,8 @@
     { "name": "Profile", "description": "The logged-in user's own data (all locked)" },
     { "name": "Cities", "description": "Open, read only" },
     { "name": "Hotels", "description": "Open, read only. Writing hotels is done in the admin panel." },
-    { "name": "Reviews", "description": "Reading is open. Writing needs a token. Edit and delete: only the author." }
+    { "name": "Reviews", "description": "Reading is open. Writing needs a token. Edit and delete: only the author." },
+    { "name": "Chat", "description": "AI travel assistant (OpenRouter). Needs a token. Nothing is saved on the server." }
   ],
   "paths": {
     "/register": {
@@ -83,6 +84,35 @@
         "responses": {
           "200": { "description": "Logged out", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" }, "example": { "message": "Logged out." } } } },
           "401": { "$ref": "#/components/responses/Unauthenticated" }
+        }
+      }
+    },
+    "/chat": {
+      "post": {
+        "tags": ["Chat"],
+        "summary": "Talk to the AI assistant",
+        "description": "Sends `message` to the AI model and returns its answer. The server keeps no chat: to continue a conversation, send the earlier messages again in `history` (oldest first, max 20; only roles `user` and `assistant`).\n\nThe assistant can look up real hotels, cities and reviews in the database (read-only tools: best hotels, most reviewed hotels, list of cities, hotel details). This happens on the server; the request and response stay the same. It may take a few seconds longer when tools are used.",
+        "security": [{ "bearerAuth": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/ChatRequest" },
+              "example": {
+                "message": "Which one is cheaper?",
+                "history": [
+                  { "role": "user", "content": "Suggest a city for a weekend trip." },
+                  { "role": "assistant", "content": "Istanbul or Antalya are both great for a weekend." }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "The answer", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ChatResponse" }, "example": { "reply": "Antalya is usually cheaper." } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "422": { "$ref": "#/components/responses/ValidationError" },
+          "502": { "description": "The AI service is down or did not answer", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" }, "example": { "message": "The chat service could not answer. Try again later." } } } }
         }
       }
     },
@@ -373,6 +403,26 @@
     },
     "schemas": {
       "Message": { "type": "object", "properties": { "message": { "type": "string" } } },
+      "ChatRequest": {
+        "type": "object",
+        "required": ["message"],
+        "properties": {
+          "message": { "type": "string", "maxLength": 2000 },
+          "history": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "object",
+              "required": ["role", "content"],
+              "properties": {
+                "role": { "type": "string", "enum": ["user", "assistant"] },
+                "content": { "type": "string", "maxLength": 4000 }
+              }
+            }
+          }
+        }
+      },
+      "ChatResponse": { "type": "object", "properties": { "reply": { "type": "string" } } },
       "ValidationError": {
         "type": "object",
         "properties": {

@@ -1,0 +1,1038 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chat Flow Explained</title>
+<style>
+  /* ---------- Colors (light is the default) ---------- */
+  :root {
+    --bg: #f6f7fb;
+    --surface: #ffffff;
+    --surface-2: #f0f2f7;
+    --text: #1d2433;
+    --muted: #5b6475;
+    --border: #dde2ec;
+    --accent: #3b6fe0;
+    --accent-soft: #e4ecfd;
+    --ok: #1f8a4c;
+    --err: #c23b3b;
+    --err-soft: #fbe7e7;
+    --new-bg: #fff6d6;
+    --flash: #ffe38a;
+    --j-key: #7a3eb1;
+    --j-str: #1f7a3f;
+    --j-num: #b35c00;
+    --j-null: #8a8f99;
+    --j-punc: #5b6475;
+    --code-bg: #f7f8fc;
+    --shadow: 0 1px 3px rgba(20, 30, 60, .08);
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #12151c;
+      --surface: #1a1f29;
+      --surface-2: #222836;
+      --text: #e6e9f0;
+      --muted: #9aa3b5;
+      --border: #2e3546;
+      --accent: #7aa2ff;
+      --accent-soft: #23304d;
+      --ok: #5cc98a;
+      --err: #ff7b7b;
+      --err-soft: #3a2224;
+      --new-bg: #3a3420;
+      --flash: #6b5a1c;
+      --j-key: #c79bff;
+      --j-str: #8fd6a2;
+      --j-num: #ffb86b;
+      --j-null: #8a93a6;
+      --j-punc: #9aa3b5;
+      --code-bg: #151922;
+      --shadow: none;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #12151c;
+    --surface: #1a1f29;
+    --surface-2: #222836;
+    --text: #e6e9f0;
+    --muted: #9aa3b5;
+    --border: #2e3546;
+    --accent: #7aa2ff;
+    --accent-soft: #23304d;
+    --ok: #5cc98a;
+    --err: #ff7b7b;
+    --err-soft: #3a2224;
+    --new-bg: #3a3420;
+    --flash: #6b5a1c;
+    --j-key: #c79bff;
+    --j-str: #8fd6a2;
+    --j-num: #ffb86b;
+    --j-null: #8a93a6;
+    --j-punc: #9aa3b5;
+    --code-bg: #151922;
+    --shadow: none;
+    color-scheme: dark;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  .wrap { max-width: 1240px; margin: 0 auto; padding: 16px; }
+  header.top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  h1 { font-size: 1.35rem; margin: 0; }
+  .intro { color: var(--muted); margin: 4px 0 0; }
+  .badge {
+    display: inline-block; font-size: .72rem; font-weight: 600; letter-spacing: .02em;
+    padding: 2px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent);
+  }
+  button {
+    font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border);
+    border-radius: 8px; padding: 6px 12px; cursor: pointer;
+  }
+  button:hover { border-color: var(--accent); }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  button:disabled { opacity: .45; cursor: default; }
+
+  /* ---------- Stage: actors + arrow lane ---------- */
+  .stage {
+    position: relative; margin-top: 14px; padding: 14px; background: var(--surface);
+    border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--shadow);
+  }
+  .actors { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .actor {
+    text-align: center; padding: 10px 6px; border-radius: 12px; background: var(--surface-2);
+    border: 2px solid transparent; transition: border-color .3s, background .3s;
+  }
+  .actor .emoji { font-size: 2rem; line-height: 1.2; display: block; }
+  .actor .name { font-weight: 600; display: block; }
+  .actor .sub { font-size: .8rem; color: var(--muted); display: block; }
+  .actor.active { border-color: var(--accent); background: var(--accent-soft); }
+  .actor.pulse { animation: pulse .5s ease-out 1; }
+  @keyframes pulse { 0% { transform: scale(1); } 40% { transform: scale(1.06); } 100% { transform: scale(1); } }
+
+  .lane { position: relative; height: 54px; margin-top: 8px; }
+  .arrow {
+    position: absolute; top: 26px; height: 2px; background: var(--accent); opacity: 0; transition: opacity .3s;
+  }
+  .arrow.show { opacity: .7; }
+  .arrow::after {
+    content: ""; position: absolute; top: -5px; border: 6px solid transparent;
+  }
+  .arrow.right::after { right: -6px; border-left-color: var(--accent); border-right-width: 0; }
+  .arrow.left::after { left: -6px; border-right-color: var(--accent); border-left-width: 0; }
+  .packet {
+    position: absolute; top: 12px; left: 0; white-space: nowrap; font-size: .8rem; font-weight: 600;
+    padding: 4px 10px; border-radius: 999px; background: var(--accent); color: var(--surface);
+    opacity: 0; transition: opacity .25s;
+    will-change: transform;
+  }
+  .packet.show { opacity: 1; }
+  .packet.err { background: var(--err); }
+  .packet.moving { transition: transform 1.2s ease-in-out, opacity .25s; }
+  .lane-note { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: .85rem; }
+
+  /* ---------- Controls ---------- */
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 14px; }
+  .dots { display: flex; flex-wrap: wrap; gap: 6px; flex: 1; min-width: 220px; align-items: center; }
+  .dot {
+    width: 30px; height: 30px; padding: 0; border-radius: 50%; font-size: .8rem; font-weight: 600;
+  }
+  .dot.done { background: var(--accent-soft); border-color: var(--accent-soft); }
+  .dot.current { background: var(--accent); border-color: var(--accent); color: var(--surface); }
+  .progress { height: 4px; background: var(--surface-2); border-radius: 4px; margin-top: 10px; overflow: hidden; }
+  .progress > div { height: 100%; background: var(--accent); width: 0; transition: width .3s; }
+  .keys-hint { color: var(--muted); font-size: .8rem; }
+
+  /* ---------- Lower part: explanation + inspector ---------- */
+  .lower { display: grid; grid-template-columns: 1fr; gap: 14px; margin-top: 14px; }
+  @media (min-width: 1000px) { .lower { grid-template-columns: 5fr 7fr; align-items: start; } }
+  .card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 16px;
+    box-shadow: var(--shadow); min-width: 0;
+  }
+  .step-num { color: var(--accent); font-weight: 700; font-size: .85rem; }
+  .card h2 { margin: 2px 0 6px; font-size: 1.15rem; }
+  .card p { margin: 0 0 10px; }
+  .fade-in { animation: fadein .35s ease-out 1; }
+  @keyframes fadein { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+
+  .callout {
+    border-left: 4px solid var(--accent); background: var(--accent-soft); padding: 8px 12px;
+    border-radius: 6px; margin: 10px 0;
+  }
+  .callout.err { border-left-color: var(--err); background: var(--err-soft); }
+  .checklist { list-style: none; padding: 0; margin: 10px 0; }
+  .checklist li {
+    padding: 6px 8px 6px 34px; position: relative; border-radius: 8px; margin-bottom: 4px;
+    background: var(--surface-2); opacity: .35; transition: opacity .3s;
+  }
+  .checklist li::before {
+    content: "…"; position: absolute; left: 10px; top: 6px; font-weight: 700; color: var(--muted);
+  }
+  .checklist li.on { opacity: 1; }
+  .checklist li.on::before { content: "✓"; color: var(--ok); }
+  .checklist .fail { color: var(--muted); font-size: .85rem; display: block; }
+
+  .toggle { display: flex; align-items: center; gap: 8px; margin: 10px 0; font-weight: 600; cursor: pointer; }
+  table.causes { width: 100%; border-collapse: collapse; font-size: .88rem; margin-top: 6px; }
+  table.causes th, table.causes td { text-align: left; padding: 6px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  table.causes code { font-size: .82rem; }
+
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin: 10px 0; }
+  .store { background: var(--surface-2); border-radius: 10px; padding: 10px; }
+  .store .emoji { font-size: 1.5rem; }
+  .store b { display: block; }
+  .facts { margin: 10px 0 0; padding-left: 18px; }
+
+  /* ---------- Inspector ---------- */
+  .inspector { padding: 0; overflow: hidden; }
+  .insp-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+  .insp-title { font-weight: 700; }
+  .tabs { display: flex; gap: 4px; }
+  .tab { border-radius: 8px; padding: 4px 12px; }
+  .tab[aria-selected="true"] { background: var(--accent); border-color: var(--accent); color: var(--surface); }
+  .tab .mark { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--j-num); margin-left: 6px; vertical-align: middle; }
+  .insp-body {
+    background: var(--code-bg); padding: 12px; min-height: 160px; max-height: 70vh; overflow: auto;
+    font: 13px/1.55 ui-monospace, "Cascadia Code", Consolas, Menlo, monospace;
+  }
+  .empty { color: var(--muted); font-family: system-ui, sans-serif; font-size: .9rem; }
+  .ln { padding-left: calc(var(--d, 0) * 1.3em); white-space: pre-wrap; word-break: break-word; }
+  .node { border-radius: 4px; }
+  .node.new { background: var(--new-bg); box-shadow: inset 3px 0 0 var(--j-num); animation: flash 1.6s ease-out 1; }
+  @keyframes flash { from { background: var(--flash); } to { background: var(--new-bg); } }
+  .note {
+    padding-left: calc(var(--d, 0) * 1.3em + 1.3em); color: var(--muted); font-family: system-ui, sans-serif;
+    font-size: .8rem; font-style: italic; margin-bottom: 2px;
+  }
+  .k { color: var(--j-key); }
+  .s { color: var(--j-str); }
+  .n { color: var(--j-num); }
+  .z { color: var(--j-null); }
+  .p { color: var(--j-punc); }
+  .hk { color: var(--j-key); }
+  .hv { color: var(--j-str); }
+  .hline { font-weight: 700; }
+  .tool-btn {
+    font: inherit; font-size: 12px; padding: 1px 8px; margin: 2px 4px 2px 0; border-radius: 6px;
+    background: var(--surface); color: var(--j-key);
+  }
+  .tool-btn[aria-expanded="true"] { background: var(--accent-soft); border-color: var(--accent); }
+  .tools-hint { color: var(--muted); font-family: system-ui, sans-serif; font-size: .8rem; font-style: italic; }
+
+  footer { color: var(--muted); font-size: .8rem; margin-top: 16px; text-align: center; }
+
+  /* ---------- Narrow screens ---------- */
+  @media (max-width: 560px) {
+    .actor .emoji { font-size: 1.5rem; }
+    .actor .sub { display: none; }
+    .actor .name { font-size: .8rem; }
+    .actors { gap: 6px; }
+    .stage { padding: 10px; }
+    .packet { font-size: .7rem; padding: 3px 8px; }
+  }
+
+  /* ---------- Less motion: jump, do not animate ---------- */
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div>
+      <h1 id="pageTitle"></h1>
+      <p class="intro" id="intro"></p>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center">
+      <span class="badge" id="exampleBadge"></span>
+      <button type="button" id="themeBtn"></button>
+    </div>
+  </header>
+
+  <section class="stage" aria-label="Actors">
+    <div class="actors" id="actors"></div>
+    <div class="lane" id="lane">
+      <div class="arrow" id="arrow"></div>
+      <div class="packet" id="packet"></div>
+      <div class="lane-note" id="laneNote"></div>
+    </div>
+  </section>
+
+  <nav class="controls" aria-label="Step controls">
+    <button type="button" id="prevBtn"></button>
+    <button type="button" id="playBtn"></button>
+    <button type="button" id="nextBtn"></button>
+    <div class="dots" id="dots"></div>
+    <span class="keys-hint" id="keysHint"></span>
+  </nav>
+  <div class="progress"><div id="progressBar"></div></div>
+
+  <div class="lower">
+    <section class="card" id="explain" aria-live="polite"></section>
+    <section class="card inspector" aria-label="Inspector">
+      <div class="insp-head">
+        <span class="insp-title" id="inspTitle"></span>
+        <div class="tabs" role="tablist">
+          <button type="button" class="tab" role="tab" id="tabHeaders" data-tab="headers"></button>
+          <button type="button" class="tab" role="tab" id="tabBody" data-tab="body"></button>
+        </div>
+      </div>
+      <div class="insp-body" id="inspBody" role="tabpanel"></div>
+    </section>
+  </div>
+
+  <footer id="footer"></footer>
+</div>
+
+<script>
+'use strict';
+
+/* =====================================================================
+   1) ALL TEXT ON THE PAGE. Translate this object to change the language.
+   ===================================================================== */
+const TEXT = {
+  pageTitle: 'What happens when you send a chat message?',
+  intro: 'POST /api/chat in the Gezegen backend, step by step, including the tool calling round trip.',
+  exampleBadge: 'All values are examples',
+  footer: 'Documentation only. Code: app/Http/Controllers/Api/ChatController.php and app/Services/ChatTools.php.',
+  actors: {
+    client: { name: 'Client', sub: 'Bruno / app' },
+    laravel: { name: 'Laravel', sub: 'our API' },
+    openrouter: { name: 'OpenRouter', sub: 'the AI model' },
+    db: { name: 'Database', sub: 'hotels and reviews' },
+  },
+  ui: {
+    prev: '← Previous',
+    next: 'Next →',
+    play: '▶ Play',
+    pause: '⏸ Pause',
+    step: 'Step',
+    of: 'of',
+    keysHint: 'Keys: ← → and Space',
+    headers: 'Headers',
+    body: 'Body',
+    inspector: 'Inspector',
+    inspectorOf: 'Inspector: ',
+    noPacket: 'Nothing travels in this step.',
+    noHeaders: 'No HTTP headers here. This happens inside Laravel.',
+    toolsSummary: '4 tools: ',
+    toolsHint: 'Click a name to see its full definition.',
+    themeLight: '☀ Light',
+    themeDark: '☾ Dark',
+    insideLaravel: 'Everything happens inside Laravel',
+    allActors: 'Summary: where is everything stored?',
+  },
+  steps: [
+    {
+      title: 'The user asks a question',
+      text: 'The client sends the question to our API. It must carry the Sanctum token, because /api/chat is locked.',
+      packet: 'Request',
+      headerNotes: {
+        auth: 'The token from POST /login. Without it Laravel answers 401.',
+        accept: 'Tells Laravel to answer errors as JSON too.',
+      },
+      notes: {
+        message: 'What the user typed. Required, max 2000 characters.',
+        history: 'Earlier messages of this chat. Empty, because this is the first question.',
+      },
+    },
+    {
+      title: 'Laravel checks the request',
+      text: 'Before talking to the AI, Laravel checks the token and the body. Then it builds the list of messages for the model.',
+      checks: [
+        ['Is the token valid?', 'No → 401 Unauthenticated'],
+        ['Is "message" there, max 2000 characters?', 'No → 422 Validation error'],
+        ['Does "history" have only user / assistant roles, max 20 items?', 'No → 422 Validation error'],
+        ['Build "messages": system prompt + history + new user message', 'The system prompt comes from config/services.php'],
+      ],
+      notes: {
+        'messages[0]': 'The system prompt. The user never sees it. It tells the model to always use the tools.',
+        'messages[1]': 'The new question goes last. Old history would sit between these two.',
+      },
+    },
+    {
+      title: 'Request 1: Laravel asks the AI',
+      text: 'Laravel sends the messages to OpenRouter, together with a list of tools the model may ask for.',
+      packet: 'Request 1',
+      headerNotes: {
+        line: 'The standard chat completions endpoint.',
+        auth: 'The secret OpenRouter key from .env. It never leaves the server and is never sent to the client.',
+      },
+      notes: {
+        model: 'Comes from OPENROUTER_MODEL in .env.',
+        tools: 'A menu of tools, as plain text. The model can only ASK for one. It can not run it.',
+      },
+      callout: 'The model has NO access to our database. It only sees the text in this request.',
+    },
+    {
+      title: 'Response 1: the model asks for a tool',
+      text: 'The model does not answer yet. It says: "please run best_hotels with limit 3 and tell me the result".',
+      packet: 'Response 1',
+      notes: {
+        'choices[0].finish_reason': '"tool_calls" means: I need a tool first, I am not done.',
+        'choices[0].message.content': 'null: no text answer yet.',
+        'choices[0].message.tool_calls[0].id': 'Laravel must send this id back together with the result.',
+        'choices[0].message.tool_calls[0].function.name': 'WHICH tool. Laravel only runs names it knows.',
+        'choices[0].message.tool_calls[0].function.arguments': 'WITH WHAT arguments. A JSON string, not an object. Bad JSON becomes [].',
+      },
+      callout: 'The model only names a tool and its arguments. It never touches the database.',
+    },
+    {
+      title: 'Laravel runs its own code',
+      text: 'Laravel calls ChatTools::run(). This is OUR code with OUR rules. The result comes back as a small array.',
+      packet: 'best_hotels',
+      packetBack: 'Result',
+      headersTab: 'Code',
+      headerNotes: {
+        call: 'The tool name and the decoded arguments.',
+        sql: 'Roughly the query Eloquent builds (simplified).',
+      },
+      notes: {
+        hotels: 'Real rows from our database. Only what the model needs.',
+        'hotels[0].average_rating': 'rating_avg rounded to 1 decimal. Replies are not counted.',
+      },
+      checks: [
+        ['Only 4 allowed tool names (a PHP match)', 'Unknown name → { "error": ... }'],
+        ['limit is cast to int and kept between 1 and 10', 'Default is 5'],
+        ['Only active hotels in active cities', 'Same rule as the public API'],
+        ['Read only', 'Nothing is written or deleted. No user id from the model.'],
+      ],
+    },
+    {
+      title: 'Request 2: Laravel sends the result back',
+      text: 'OpenRouter remembers nothing. So Laravel sends the whole conversation again, plus the tool result. "tools" is sent again too.',
+      packet: 'Request 2',
+      headerNotes: {
+        auth: 'Same secret key as Request 1. Still never sent to the client.',
+      },
+      notes: {
+        'messages[2]': 'NEW: the model\'s own tool request, copied back.',
+        'messages[3]': 'NEW: the tool result, as a "tool" message.',
+        'messages[3].tool_call_id': 'Same id as in Response 1, so the model knows which call this answers.',
+        'messages[3].content': 'The result of ChatTools::run(), as a JSON string.',
+        tools: 'Sent again, in case the model needs another tool.',
+      },
+    },
+    {
+      title: 'Response 2: the final answer',
+      text: 'Now the model has real data. It writes a normal text answer, with no tool_calls.',
+      packet: 'Response 2',
+      notes: {
+        'choices[0].finish_reason': '"stop" means: the answer is finished.',
+        'choices[0].message.content': 'The final text. Laravel takes choices[0].message.content.',
+      },
+      callout: 'The loop: if the model asks for a tool again, steps 3 to 5 repeat. Max 4 rounds. If there is still no answer, Laravel returns 502.',
+    },
+    {
+      title: 'Laravel answers the client',
+      text: 'Only the final text goes back. Tool calls and database rows stay inside Laravel.',
+      packet: '200 OK',
+      packetErr: '502',
+      notes: {
+        reply: 'The only field the client gets. Same format as before tools existed.',
+        message: 'A short error. The details are only in the log.',
+      },
+      errorToggle: 'Show the error path',
+      errorIntro: 'When something goes wrong, Laravel writes Log::warning with the status code and the body (never the API key) to storage/logs/laravel.log, and answers 502:',
+      causeHead: ['What went wrong', 'Message to the client'],
+      causes: [
+        ['OpenRouter returned an error (for example 429 rate limit, or the model does not support tools), or an empty answer', 'The chat service could not answer. Try again later.'],
+        ['OpenRouter could not be reached (network, timeout after 60 s)', 'The chat service is not reachable. Try again later.'],
+        ['The model asked for tools 4 times and never answered', 'The chat service could not finish the answer. Try again later.'],
+      ],
+    },
+    {
+      title: 'The next question',
+      text: 'The client keeps the history itself. It adds the question and the reply, then sends the next message.',
+      packet: 'Next request',
+      headerNotes: {
+        auth: 'The same token as before.',
+      },
+      notes: {
+        message: 'The new question.',
+        history: 'Kept by the client, not by the server.',
+        'history[0]': 'The first question.',
+        'history[1]': 'The reply from the last step, added by the client.',
+      },
+      callout: 'No tool messages in history. History allows only "user" and "assistant", anything else is 422. The server saves nothing.',
+    },
+    {
+      title: 'Where is everything stored?',
+      text: 'A short summary of who keeps what.',
+      stores: [
+        ['client', 'Client', 'The chat history. It is lost when the page closes.'],
+        ['laravel', 'Laravel', 'Nothing about the chat. Only a warning log if something fails. The API key lives in .env.'],
+        ['openrouter', 'OpenRouter', 'Nothing between requests. It is stateless.'],
+        ['db', 'Database', 'Only hotels, cities and reviews. No chat messages.'],
+      ],
+      facts: [
+        'Every OpenRouter call counts as 1 request for the free limit. This question used 2.',
+        'The model name comes from OPENROUTER_MODEL in .env.',
+      ],
+    },
+  ],
+};
+
+/* =====================================================================
+   2) EXAMPLE DATA (the packets). Field names are the real ones.
+   ===================================================================== */
+const EMOJI = { client: '📱', laravel: '⚙️', openrouter: '🤖', db: '🗄️' };
+const ACTOR_ORDER = ['client', 'laravel', 'openrouter', 'db'];
+
+const MODEL = 'meta-llama/llama-3.3-70b-instruct:free';
+const SYSTEM_PROMPT = 'You are the friendly travel assistant of Gezegen, a travel app with cities, hotels, hotel reviews and flights. Help users plan trips. Keep answers short and clear, and answer in the language the user writes in. For ANY question about hotels, cities or reviews you must ALWAYS use the tools, and answer only from what the tools return. Never invent hotel names, cities or ratings. If the tools return nothing, say that there is no data.';
+const QUESTION = 'Which are the best 3 hotels?';
+const REPLY = 'Here are the 3 best hotels:\n1) Hotel Aurora (Antalya) 4.8 from 120 reviews\n2) Sea Breeze (Izmir) 4.7 from 96 reviews\n3) Old Town Inn (Istanbul) 4.6 from 88 reviews';
+
+const city = { type: 'string', description: 'Optional city name, for example "Istanbul".' };
+const limit = { type: 'integer', description: 'How many hotels to return (1-10, default 5).' };
+function toolDef(name, description, properties, required) {
+  return { type: 'function', function: { name, description, parameters: { type: 'object', properties, required } } };
+}
+// Copied from ChatTools::definitions()
+const TOOLS = [
+  toolDef('best_hotels', 'Hotels with the HIGHEST average review rating, best first. Use it for questions like "best hotels" or "top rated hotels in a city". Only hotels with at least 1 review are returned.', { city, limit }, []),
+  toolDef('most_reviewed_hotels', 'Hotels with the MOST reviews, most reviewed first. Use it for questions like "most popular" or "most reviewed hotels".', { city, limit }, []),
+  toolDef('list_cities', 'The names of all cities in the app. Use it when the user asks which cities exist.', {}, []),
+  toolDef('hotel_details', 'Details of ONE hotel found by its name (partial name is fine): city, stars, average rating and number of reviews.', { name: { type: 'string', description: 'Hotel name or part of it.' } }, ['name']),
+];
+
+const TOOL_CALL = { id: 'call_abc123', type: 'function', function: { name: 'best_hotels', arguments: '{"limit":3}' } };
+const TOOL_RESULT = {
+  hotels: [
+    { name: 'Hotel Aurora', city: 'Antalya', stars: 5, average_rating: 4.8, reviews_count: 120 },
+    { name: 'Sea Breeze', city: 'Izmir', stars: 4, average_rating: 4.7, reviews_count: 96 },
+    { name: 'Old Town Inn', city: 'Istanbul', stars: 4, average_rating: 4.6, reviews_count: 88 },
+  ],
+};
+
+const SYS = { role: 'system', content: SYSTEM_PROMPT };
+const USER = { role: 'user', content: QUESTION };
+
+const CLIENT_HEADERS = [
+  { id: 'line', line: 'POST /api/chat' },
+  { id: 'auth', name: 'Authorization', value: 'Bearer 12|abcdEXAMPLEtoken' },
+  { id: 'ct', name: 'Content-Type', value: 'application/json' },
+  { id: 'accept', name: 'Accept', value: 'application/json' },
+];
+const OR_HEADERS = [
+  { id: 'line', line: 'POST https://openrouter.ai/api/v1/chat/completions' },
+  { id: 'auth', name: 'Authorization', value: 'Bearer sk-or-v1-••••••••' },
+  { id: 'ct', name: 'Content-Type', value: 'application/json' },
+];
+const RESPONSE_HEADERS = (status) => [
+  { id: 'line', line: 'HTTP/1.1 ' + status },
+  { id: 'ct', name: 'Content-Type', value: 'application/json' },
+];
+
+const STEPS = [
+  { // 0
+    moves: [['client', 'laravel']],
+    headers: CLIENT_HEADERS, newHeaders: ['auth'],
+    body: { message: QUESTION, history: [] },
+    newPaths: ['message', 'history'],
+  },
+  { // 1
+    focus: ['laravel'], noHeaders: true,
+    body: { messages: [SYS, USER] },
+    newPaths: ['messages[0]', 'messages[1]'],
+  },
+  { // 2
+    moves: [['laravel', 'openrouter']],
+    headers: OR_HEADERS, newHeaders: ['line', 'auth'],
+    body: { model: MODEL, messages: [SYS, USER], tools: TOOLS },
+    newPaths: ['tools'],
+  },
+  { // 3
+    moves: [['openrouter', 'laravel']],
+    headers: RESPONSE_HEADERS('200 OK'), newHeaders: [],
+    body: {
+      id: 'gen-EXAMPLE123', model: MODEL,
+      choices: [{ index: 0, finish_reason: 'tool_calls', message: { role: 'assistant', content: null, tool_calls: [TOOL_CALL] } }],
+    },
+    newPaths: ['choices[0].finish_reason', 'choices[0].message.tool_calls'],
+  },
+  { // 4
+    moves: [['laravel', 'db'], ['db', 'laravel', 'back']],
+    headers: [
+      { id: 'call', line: 'ChatTools::run("best_hotels", ["limit" => 3])' },
+      { id: 'sql', line: 'SELECT hotels.* FROM hotels JOIN cities ON cities.id = hotels.city_id WHERE hotels.is_active AND cities.is_active AND hotels.reviews_count >= 1 ORDER BY rating_avg DESC LIMIT 3' },
+    ],
+    newHeaders: ['call', 'sql'],
+    body: TOOL_RESULT,
+    newPaths: ['hotels'],
+  },
+  { // 5
+    moves: [['laravel', 'openrouter']],
+    headers: OR_HEADERS, newHeaders: [],
+    body: {
+      model: MODEL,
+      messages: [
+        SYS, USER,
+        { role: 'assistant', content: null, tool_calls: [TOOL_CALL] },
+        { role: 'tool', tool_call_id: 'call_abc123', content: JSON.stringify(TOOL_RESULT) },
+      ],
+      tools: TOOLS,
+    },
+    newPaths: ['messages[2]', 'messages[3]'],
+  },
+  { // 6
+    moves: [['openrouter', 'laravel']],
+    headers: RESPONSE_HEADERS('200 OK'), newHeaders: [],
+    body: {
+      id: 'gen-EXAMPLE456', model: MODEL,
+      choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: REPLY } }],
+    },
+    newPaths: ['choices[0].finish_reason', 'choices[0].message.content'],
+  },
+  { // 7
+    moves: [['laravel', 'client']],
+    headers: RESPONSE_HEADERS('200 OK'), newHeaders: ['line'],
+    body: { reply: REPLY },
+    newPaths: ['reply'],
+    error: {
+      headers: RESPONSE_HEADERS('502 Bad Gateway'), newHeaders: ['line'],
+      body: { message: 'The chat service could not answer. Try again later.' },
+      newPaths: ['message'],
+    },
+  },
+  { // 8
+    moves: [['client', 'laravel']],
+    headers: CLIENT_HEADERS, newHeaders: [],
+    body: {
+      message: 'Which one is cheaper?',
+      history: [{ role: 'user', content: QUESTION }, { role: 'assistant', content: REPLY }],
+    },
+    newPaths: ['message', 'history[0]', 'history[1]'],
+  },
+  { // 9
+    focus: ACTOR_ORDER, noPacket: true,
+  },
+];
+
+/* =====================================================================
+   3) THE APP
+   ===================================================================== */
+const $ = (id) => document.getElementById(id);
+const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+const state = {
+  step: 0,
+  tab: 'body',
+  playing: false,
+  timer: null,
+  errorMode: false,
+  openTool: -1,
+  timeouts: [],
+  moveToken: 0,
+};
+
+function esc(s) {
+  return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+}
+
+function later(fn, ms) {
+  state.timeouts.push(setTimeout(fn, ms));
+}
+function clearLater() {
+  state.timeouts.forEach(clearTimeout);
+  state.timeouts = [];
+}
+
+/* ---------- JSON renderer with colors, highlights and notes ---------- */
+function scalar(v) {
+  if (v === null) return '<span class="z">null</span>';
+  if (typeof v === 'number') return '<span class="n">' + v + '</span>';
+  if (typeof v === 'boolean') return '<span class="z">' + v + '</span>';
+  return '<span class="s">' + esc(JSON.stringify(v)) + '</span>';
+}
+
+function ln(depth, html) {
+  return '<div class="ln" style="--d:' + depth + '">' + html + '</div>';
+}
+
+function renderNode(key, val, path, last, depth, ctx) {
+  const isNew = ctx.newPaths.includes(path);
+  const note = ctx.notes[path];
+  const keyHtml = key !== null ? '<span class="k">' + esc(JSON.stringify(key)) + '</span><span class="p">: </span>' : '';
+  const comma = last ? '' : '<span class="p">,</span>';
+  const noteHtml = note ? '<div class="note" style="--d:' + depth + '">↳ ' + esc(note) + '</div>' : '';
+  let html;
+
+  if (path === 'tools' && Array.isArray(val)) {
+    html = ln(depth, keyHtml + '<span class="p">[</span>') + noteHtml;
+    let buttons = '';
+    val.forEach((t, i) => {
+      buttons += '<button type="button" class="tool-btn" data-tool="' + i + '" aria-expanded="' + (ctx.openTool === i) + '">' + esc(t.function.name) + '</button>';
+    });
+    html += ln(depth + 1, '<span class="tools-hint">' + esc(TEXT.ui.toolsSummary) + '</span>' + buttons);
+    html += ln(depth + 1, '<span class="tools-hint">' + esc(TEXT.ui.toolsHint) + '</span>');
+    if (ctx.openTool >= 0 && val[ctx.openTool]) {
+      html += renderNode(null, val[ctx.openTool], 'tools[' + ctx.openTool + ']', true, depth + 1, ctx);
+    }
+    html += ln(depth, '<span class="p">]</span>' + comma);
+  } else if (val !== null && typeof val === 'object') {
+    const isArr = Array.isArray(val);
+    const entries = isArr
+      ? val.map((v, i) => [null, v, path + '[' + i + ']'])
+      : Object.keys(val).map((k) => [k, val[k], path ? path + '.' + k : k]);
+    const open = isArr ? '[' : '{';
+    const close = isArr ? ']' : '}';
+    if (entries.length === 0) {
+      html = ln(depth, keyHtml + '<span class="p">' + open + close + '</span>' + comma) + noteHtml;
+    } else {
+      html = ln(depth, keyHtml + '<span class="p">' + open + '</span>') + noteHtml;
+      entries.forEach((e, i) => {
+        html += renderNode(e[0], e[1], e[2], i === entries.length - 1, depth + 1, ctx);
+      });
+      html += ln(depth, '<span class="p">' + close + '</span>' + comma);
+    }
+  } else {
+    html = ln(depth, keyHtml + scalar(val) + comma) + noteHtml;
+  }
+
+  return '<div class="node' + (isNew ? ' new' : '') + '">' + html + '</div>';
+}
+
+function renderHeaders(headers, newIds, notes) {
+  return headers.map((h) => {
+    const text = h.line !== undefined
+      ? '<span class="hline">' + esc(h.line) + '</span>'
+      : '<span class="hk">' + esc(h.name) + '</span><span class="p">: </span><span class="hv">' + esc(h.value) + '</span>';
+    const note = notes[h.id] ? '<div class="note" style="--d:0">↳ ' + esc(notes[h.id]) + '</div>' : '';
+    return '<div class="node' + (newIds.includes(h.id) ? ' new' : '') + '">' + ln(0, text) + note + '</div>';
+  }).join('');
+}
+
+/* ---------- Current packet (normal or error variant) ---------- */
+function packetData() {
+  const s = STEPS[state.step];
+  return state.errorMode && s.error ? s.error : s;
+}
+
+/* ---------- Actors ---------- */
+function buildActors() {
+  $('actors').innerHTML = ACTOR_ORDER.map((id) => {
+    const a = TEXT.actors[id];
+    return '<div class="actor" id="actor-' + id + '"><span class="emoji" aria-hidden="true">' + EMOJI[id] + '</span>' +
+      '<span class="name">' + esc(a.name) + '</span><span class="sub">' + esc(a.sub) + '</span></div>';
+  }).join('');
+}
+
+function centerOf(id) {
+  const lane = $('lane').getBoundingClientRect();
+  const r = $('actor-' + id).getBoundingClientRect();
+  return r.left + r.width / 2 - lane.left;
+}
+
+function pulse(id) {
+  const el = $('actor-' + id);
+  el.classList.add('active');
+  if (reduceMotion.matches) return;
+  el.classList.remove('pulse');
+  void el.offsetWidth; // restart the animation
+  el.classList.add('pulse');
+}
+
+function setActive(ids) {
+  ACTOR_ORDER.forEach((id) => {
+    const el = $('actor-' + id);
+    el.classList.toggle('active', ids.includes(id));
+    el.classList.remove('pulse');
+  });
+}
+
+function placeArrow(from, to) {
+  const arrow = $('arrow');
+  const x1 = centerOf(from);
+  const x2 = centerOf(to);
+  arrow.style.left = Math.min(x1, x2) + 'px';
+  arrow.style.width = Math.abs(x2 - x1) + 'px';
+  arrow.className = 'arrow show ' + (x2 > x1 ? 'right' : 'left');
+}
+
+function placePacket(x, animate) {
+  const p = $('packet');
+  const half = p.offsetWidth / 2;
+  const laneWidth = $('lane').clientWidth;
+  const left = Math.max(0, Math.min(laneWidth - p.offsetWidth, x - half));
+  p.classList.toggle('moving', animate);
+  p.style.transform = 'translateX(' + left + 'px)';
+}
+
+/* Run the moves of a step one after another. */
+function runMoves(moves, labels, isError) {
+  const token = ++state.moveToken;
+  const p = $('packet');
+  p.classList.toggle('err', isError);
+
+  function doMove(i) {
+    if (token !== state.moveToken || i >= moves.length) return;
+    const [from, to] = moves[i];
+    p.textContent = labels[i];
+    placeArrow(from, to);
+    placePacket(centerOf(from), false);
+    p.classList.add('show');
+
+    if (reduceMotion.matches) {
+      placePacket(centerOf(to), false);
+      pulse(to);
+      doMove(i + 1);
+      return;
+    }
+    void p.offsetWidth; // apply the start position before moving
+    later(() => {
+      if (token !== state.moveToken) return;
+      placePacket(centerOf(to), true);
+      later(() => {
+        if (token !== state.moveToken) return;
+        pulse(to);
+        later(() => doMove(i + 1), 350);
+      }, 1250);
+    }, 30);
+  }
+  doMove(0);
+}
+
+/* ---------- Explanation card ---------- */
+function renderExplain() {
+  const t = TEXT.steps[state.step];
+  const s = STEPS[state.step];
+  let html = '<div class="step-num">' + esc(TEXT.ui.step) + ' ' + state.step + ' ' + esc(TEXT.ui.of) + ' ' + (STEPS.length - 1) + '</div>' +
+    '<h2>' + esc(t.title) + '</h2><p>' + esc(t.text) + '</p>';
+
+  if (t.checks) {
+    html += '<ul class="checklist" id="checklist">' + t.checks.map((c) =>
+      '<li>' + esc(c[0]) + '<span class="fail">' + esc(c[1]) + '</span></li>').join('') + '</ul>';
+  }
+  if (t.callout) html += '<div class="callout">' + esc(t.callout) + '</div>';
+
+  if (s.error) {
+    html += '<label class="toggle"><input type="checkbox" id="errToggle"' + (state.errorMode ? ' checked' : '') + '> ' + esc(t.errorToggle) + '</label>';
+    if (state.errorMode) {
+      html += '<div class="callout err">' + esc(t.errorIntro) +
+        '<table class="causes"><thead><tr><th>' + esc(t.causeHead[0]) + '</th><th>' + esc(t.causeHead[1]) + '</th></tr></thead><tbody>' +
+        t.causes.map((c) => '<tr><td>' + esc(c[0]) + '</td><td><code>' + esc(c[1]) + '</code></td></tr>').join('') +
+        '</tbody></table></div>';
+    }
+  }
+
+  if (t.stores) {
+    html += '<div class="cards">' + t.stores.map((c) =>
+      '<div class="store"><span class="emoji" aria-hidden="true">' + EMOJI[c[0]] + '</span><b>' + esc(c[1]) + '</b>' + esc(c[2]) + '</div>').join('') + '</div>';
+    html += '<ul class="facts">' + t.facts.map((f) => '<li>' + esc(f) + '</li>').join('') + '</ul>';
+  }
+
+  const box = $('explain');
+  box.innerHTML = html;
+  box.classList.remove('fade-in');
+  void box.offsetWidth;
+  box.classList.add('fade-in');
+
+  const toggle = $('errToggle');
+  if (toggle) {
+    toggle.addEventListener('change', () => {
+      state.errorMode = toggle.checked;
+      showStep(state.step, { keepTimer: true });
+    });
+  }
+
+  // Tick the checklist one item after another.
+  const items = box.querySelectorAll('#checklist li');
+  items.forEach((li, i) => {
+    if (reduceMotion.matches) li.classList.add('on');
+    else later(() => li.classList.add('on'), 300 + i * 600);
+  });
+}
+
+/* ---------- Inspector ---------- */
+function renderInspector() {
+  const t = TEXT.steps[state.step];
+  const s = STEPS[state.step];
+  const d = packetData();
+
+  $('tabHeaders').innerHTML = esc(t.headersTab || TEXT.ui.headers) + (d.newHeaders && d.newHeaders.length ? '<span class="mark" aria-hidden="true"></span>' : '');
+  $('tabBody').innerHTML = esc(TEXT.ui.body) + (d.newPaths && d.newPaths.length ? '<span class="mark" aria-hidden="true"></span>' : '');
+  $('tabHeaders').setAttribute('aria-selected', String(state.tab === 'headers'));
+  $('tabBody').setAttribute('aria-selected', String(state.tab === 'body'));
+
+  const label = s.noPacket ? '' : (state.errorMode && t.packetErr ? t.packetErr : t.packet || '');
+  $('inspTitle').textContent = label ? TEXT.ui.inspectorOf + label : TEXT.ui.inspector;
+
+  const notes = t.notes || {};
+  let html;
+  if (s.noPacket) {
+    html = '<div class="empty">' + esc(TEXT.ui.noPacket) + '</div>';
+  } else if (state.tab === 'headers') {
+    html = s.noHeaders
+      ? '<div class="empty">' + esc(TEXT.ui.noHeaders) + '</div>'
+      : renderHeaders(d.headers, d.newHeaders || [], t.headerNotes || {});
+  } else {
+    html = renderNode(null, d.body, '', true, 0, { newPaths: d.newPaths || [], notes, openTool: state.openTool });
+  }
+  $('inspBody').innerHTML = html;
+}
+
+/* ---------- Stage ---------- */
+function renderStage() {
+  const s = STEPS[state.step];
+  const t = TEXT.steps[state.step];
+  state.moveToken++;
+  setActive(s.focus || []);
+  $('laneNote').textContent = '';
+
+  if (!s.moves) {
+    $('packet').classList.remove('show');
+    $('arrow').className = 'arrow';
+    $('laneNote').textContent = s.noPacket ? TEXT.ui.allActors : TEXT.ui.insideLaravel;
+    return;
+  }
+  const first = state.errorMode && t.packetErr ? t.packetErr : t.packet;
+  runMoves(s.moves, [first, t.packetBack || first], state.errorMode);
+}
+
+/* ---------- Controls ---------- */
+function renderControls() {
+  const last = STEPS.length - 1;
+  $('prevBtn').disabled = state.step === 0;
+  $('nextBtn').disabled = state.step === last;
+  $('playBtn').textContent = state.playing ? TEXT.ui.pause : TEXT.ui.play;
+  $('progressBar').style.width = (state.step / last * 100) + '%';
+  document.querySelectorAll('.dot').forEach((dot, i) => {
+    dot.classList.toggle('current', i === state.step);
+    dot.classList.toggle('done', i < state.step);
+    dot.setAttribute('aria-current', i === state.step ? 'step' : 'false');
+  });
+}
+
+function showStep(n, opts) {
+  opts = opts || {};
+  const changed = n !== state.step;
+  state.step = Math.max(0, Math.min(STEPS.length - 1, n));
+  if (changed) {
+    state.errorMode = false;
+    state.openTool = -1;
+  }
+  clearLater();
+  renderStage();
+  renderExplain();
+  renderInspector();
+  renderControls();
+  try { history.replaceState(null, '', '#step=' + state.step); } catch (e) { /* file:// in some browsers */ }
+  if (state.playing && !opts.keepTimer) restartTimer();
+}
+
+function restartTimer() {
+  clearInterval(state.timer);
+  state.timer = setInterval(() => {
+    if (state.step >= STEPS.length - 1) { stop(); return; }
+    showStep(state.step + 1, { keepTimer: true });
+    if (state.step >= STEPS.length - 1) stop();
+  }, 4000);
+}
+function play() {
+  if (state.step >= STEPS.length - 1) showStep(0);
+  state.playing = true;
+  restartTimer();
+  renderControls();
+}
+function stop() {
+  state.playing = false;
+  clearInterval(state.timer);
+  renderControls();
+}
+
+/* ---------- Theme ---------- */
+function currentTheme() {
+  const set = document.documentElement.getAttribute('data-theme');
+  if (set) return set;
+  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+}
+function renderThemeBtn() {
+  $('themeBtn').textContent = currentTheme() === 'dark' ? TEXT.ui.themeLight : TEXT.ui.themeDark;
+}
+function setTheme(theme) {
+  document.documentElement.setAttribute('data-theme', theme);
+  try { localStorage.setItem('chat-flow-theme', theme); } catch (e) { /* storage blocked */ }
+  renderThemeBtn();
+}
+
+/* ---------- Start ---------- */
+function init() {
+  document.title = 'Chat Flow Explained';
+  $('pageTitle').textContent = TEXT.pageTitle;
+  $('intro').textContent = TEXT.intro;
+  $('exampleBadge').textContent = TEXT.exampleBadge;
+  $('footer').textContent = TEXT.footer;
+  $('prevBtn').textContent = TEXT.ui.prev;
+  $('nextBtn').textContent = TEXT.ui.next;
+  $('keysHint').textContent = TEXT.ui.keysHint;
+
+  buildActors();
+  $('dots').innerHTML = STEPS.map((_, i) =>
+    '<button type="button" class="dot" data-step="' + i + '" aria-label="' + esc(TEXT.ui.step + ' ' + i + ': ' + TEXT.steps[i].title) + '">' + i + '</button>').join('');
+
+  // Options from the URL: #step=4&theme=dark (handy for links and screenshots)
+  const params = new URLSearchParams(location.hash.slice(1));
+  let saved = null;
+  try { saved = localStorage.getItem('chat-flow-theme'); } catch (e) { /* storage blocked */ }
+  const theme = params.get('theme') || saved;
+  if (theme === 'dark' || theme === 'light') document.documentElement.setAttribute('data-theme', theme);
+  renderThemeBtn();
+  if (params.get('tab') === 'headers') state.tab = 'headers';
+  const startStep = parseInt(params.get('step'), 10);
+
+  $('prevBtn').addEventListener('click', () => showStep(state.step - 1));
+  $('nextBtn').addEventListener('click', () => showStep(state.step + 1));
+  $('playBtn').addEventListener('click', () => (state.playing ? stop() : play()));
+  $('themeBtn').addEventListener('click', () => setTheme(currentTheme() === 'dark' ? 'light' : 'dark'));
+  $('dots').addEventListener('click', (e) => {
+    const b = e.target.closest('.dot');
+    if (b) showStep(parseInt(b.dataset.step, 10));
+  });
+  document.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => {
+    state.tab = b.dataset.tab;
+    renderInspector();
+  }));
+  $('inspBody').addEventListener('click', (e) => {
+    const b = e.target.closest('.tool-btn');
+    if (!b) return;
+    const i = parseInt(b.dataset.tool, 10);
+    state.openTool = state.openTool === i ? -1 : i;
+    renderInspector();
+  });
+  document.addEventListener('keydown', (e) => {
+    const tag = (e.target.tagName || '').toLowerCase();
+    if (e.key === 'ArrowRight') showStep(state.step + 1);
+    else if (e.key === 'ArrowLeft') showStep(state.step - 1);
+    else if (e.key === ' ' && tag !== 'button' && tag !== 'input') {
+      e.preventDefault();
+      state.playing ? stop() : play();
+    }
+  });
+  window.addEventListener('resize', () => {
+    // Put the packet at the end of its path, without animation.
+    const s = STEPS[state.step];
+    if (!s.moves) return;
+    const m = s.moves[s.moves.length - 1];
+    placeArrow(m[0], m[1]);
+    placePacket(centerOf(m[1]), false);
+  });
+
+  showStep(Number.isNaN(startStep) ? 0 : startStep);
+}
+
+init();
+</script>
+</body>
+</html>
