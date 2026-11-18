@@ -9,7 +9,11 @@
                     <i class="bi bi-person-circle fs-3 text-muted"></i>
                 @endif
                 <div>
-                    <a href="{{ route('admin.users.show', $item->user) }}" class="fw-semibold text-decoration-none">{{ $item->user->name }}</a>
+                    @adminCan('users', 'view')
+                        <a href="{{ route('admin.users.show', $item->user) }}" class="fw-semibold text-decoration-none">{{ $item->user->name }}</a>
+                    @else
+                        <span class="fw-semibold">{{ $item->user->name }}</span>
+                    @endadminCan
                     <div class="small text-muted">{{ $item->created_at->format('Y-m-d H:i') }}</div>
                 </div>
             </div>
@@ -35,10 +39,12 @@
             </div>
         @endif
 
-        <form method="POST" action="{{ route('admin.reviews.destroy', $item) }}" onsubmit="return confirm('Delete this {{ $item->isReply() ? 'reply' : 'review with its replies and photos' }}?')">
-            @csrf
-            @method('DELETE')
-            <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
-        </form>
+        @adminCan('reviews', 'delete')
+            <form method="POST" action="{{ route('admin.reviews.destroy', $item) }}" onsubmit="return confirm('Delete this {{ $item->isReply() ? 'reply' : 'review with its replies and photos' }}?')">
+                @csrf
+                @method('DELETE')
+                <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+            </form>
+        @endadminCan
     </div>
 </div>

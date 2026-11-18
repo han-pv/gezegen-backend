@@ -5,9 +5,11 @@
 @section('content')
     <div class="d-flex justify-content-between align-items-center mb-3">
         <h1 class="h4 mb-0">Hotels</h1>
-        <a href="{{ route('admin.hotels.create') }}" class="btn btn-primary">
-            <i class="bi bi-plus-lg"></i> New hotel
-        </a>
+        @adminCan('hotels', 'create')
+            <a href="{{ route('admin.hotels.create') }}" class="btn btn-primary">
+                <i class="bi bi-plus-lg"></i> New hotel
+            </a>
+        @endadminCan
     </div>
 
     <form method="GET" action="{{ route('admin.hotels.index') }}" class="row g-2 mb-3">
@@ -47,12 +49,16 @@
                             </td>
                             <td class="text-end">
                                 <div class="d-inline-flex gap-1">
-                                    <a href="{{ route('admin.hotels.edit', $hotel) }}" class="btn btn-sm btn-outline-primary">Edit</a>
-                                    <form method="POST" action="{{ route('admin.hotels.destroy', $hotel) }}" onsubmit="return confirm('Delete this hotel, its photos and its reviews?')">
-                                        @csrf
-                                        @method('DELETE')
-                                        <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
-                                    </form>
+                                    @adminCan('hotels', 'update')
+                                        <a href="{{ route('admin.hotels.edit', $hotel) }}" class="btn btn-sm btn-outline-primary">Edit</a>
+                                    @endadminCan
+                                    @adminCan('hotels', 'delete')
+                                        <form method="POST" action="{{ route('admin.hotels.destroy', $hotel) }}" onsubmit="return confirm('Delete this hotel, its photos and its reviews?')">
+                                            @csrf
+                                            @method('DELETE')
+                                            <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+                                        </form>
+                                    @endadminCan
                                 </div>
                             </td>
                         </tr>

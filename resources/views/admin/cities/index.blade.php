@@ -5,9 +5,11 @@
 @section('content')
     <div class="d-flex justify-content-between align-items-center mb-3">
         <h1 class="h4 mb-0">Cities</h1>
-        <a href="{{ route('admin.cities.create') }}" class="btn btn-primary">
-            <i class="bi bi-plus-lg"></i> New city
-        </a>
+        @adminCan('cities', 'create')
+            <a href="{{ route('admin.cities.create') }}" class="btn btn-primary">
+                <i class="bi bi-plus-lg"></i> New city
+            </a>
+        @endadminCan
     </div>
 
     <form method="GET" action="{{ route('admin.cities.index') }}" class="row g-2 mb-3">
@@ -45,12 +47,16 @@
                             </td>
                             <td class="text-end">
                                 <div class="d-inline-flex gap-1">
-                                    <a href="{{ route('admin.cities.edit', $city) }}" class="btn btn-sm btn-outline-primary">Edit</a>
-                                    <form method="POST" action="{{ route('admin.cities.destroy', $city) }}" onsubmit="return confirm('Delete this city?')">
-                                        @csrf
-                                        @method('DELETE')
-                                        <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
-                                    </form>
+                                    @adminCan('cities', 'update')
+                                        <a href="{{ route('admin.cities.edit', $city) }}" class="btn btn-sm btn-outline-primary">Edit</a>
+                                    @endadminCan
+                                    @adminCan('cities', 'delete')
+                                        <form method="POST" action="{{ route('admin.cities.destroy', $city) }}" onsubmit="return confirm('Delete this city?')">
+                                            @csrf
+                                            @method('DELETE')
+                                            <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+                                        </form>
+                                    @endadminCan
                                 </div>
                             </td>
                         </tr>

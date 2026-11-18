@@ -18,12 +18,7 @@ class AdminUserTest extends TestCase
 
     private function loginAdmin(): Admin
     {
-        $admin = new Admin();
-        $admin->name = 'Admin';
-        $admin->username = 'admin';
-        $admin->password = 'password';
-        $admin->save();
-
+        $admin = $this->createAdmin(); // a Super Admin
         $this->actingAs($admin, 'admin');
 
         return $admin;

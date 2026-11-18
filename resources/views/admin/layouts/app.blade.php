@@ -8,6 +8,23 @@
     <link rel="stylesheet" href="{{ asset('css/bootstrap-icons.min.css') }}">
 </head>
 <body class="bg-light">
+    @php
+        $me = auth('admin')->user();
+
+        // Sidebar: [label, route name, active-on pattern, icon, permission section]
+        // A link is shown only when the route exists AND the role may "view" that section.
+        $menu = [
+            ['Bookings', 'admin.bookings.index', 'admin.bookings.*', 'bi-ticket-perforated', 'bookings'],
+            ['Flights', 'admin.flights.index', 'admin.flights.*', 'bi-airplane', 'flights'],
+            ['Airports', 'admin.airports.index', 'admin.airports.*', 'bi-geo', 'airports'],
+            ['Users', 'admin.users.index', 'admin.users.*', 'bi-people', 'users'],
+            ['Cities', 'admin.cities.index', 'admin.cities.*', 'bi-geo-alt', 'cities'],
+            ['Hotels', 'admin.hotels.index', 'admin.hotels.*', 'bi-building', 'hotels'],
+            ['Reviews', 'admin.reviews.index', 'admin.reviews.*', 'bi-chat-square-text', 'reviews'],
+            ['Staff', 'admin.staff.index', 'admin.staff.*', 'bi-person-badge', 'staff'],
+            ['Roles', 'admin.roles.index', 'admin.roles.*', 'bi-shield-lock', 'roles'],
+        ];
+    @endphp
 
     {{-- Top bar: dark --}}
     <nav class="navbar navbar-dark bg-dark sticky-top">
@@ -21,7 +38,8 @@
                 <a class="navbar-brand" href="{{ route('admin.dashboard') }}">Gezegen</a>
             </div>
             <a href="{{ route('admin.profile') }}" class="navbar-text text-decoration-none">
-                <i class="bi bi-person-circle me-1"></i>{{ auth('admin')->user()->name }}
+                <i class="bi bi-person-circle me-1"></i>{{ $me->name }}
+                @if($me->role)<span class="badge text-bg-secondary ms-1">{{ $me->role->name }}</span>@endif
             </a>
         </div>
     </nav>
@@ -44,30 +62,27 @@
                             <i class="bi bi-speedometer2 me-2"></i>Dashboard
                         </a>
                     </li>
-                    <li class="nav-item">
-                        <a href="{{ route('admin.users.index') }}"
-                           class="nav-link {{ request()->routeIs('admin.users.*') ? 'active' : 'text-dark' }}">
-                            <i class="bi bi-people me-2"></i>Users
-                        </a>
-                    </li>
-                    <li class="nav-item">
-                        <a href="{{ route('admin.cities.index') }}"
-                           class="nav-link {{ request()->routeIs('admin.cities.*') ? 'active' : 'text-dark' }}">
-                            <i class="bi bi-geo-alt me-2"></i>Cities
-                        </a>
-                    </li>
-                    <li class="nav-item">
-                        <a href="{{ route('admin.hotels.index') }}"
-                           class="nav-link {{ request()->routeIs('admin.hotels.*') ? 'active' : 'text-dark' }}">
-                            <i class="bi bi-building me-2"></i>Hotels
-                        </a>
-                    </li>
-                    <li class="nav-item">
-                        <a href="{{ route('admin.reviews.index') }}"
-                           class="nav-link {{ request()->routeIs('admin.reviews.*') ? 'active' : 'text-dark' }}">
-                            <i class="bi bi-chat-square-text me-2"></i>Reviews
-                        </a>
-                    </li>
+
+                    @foreach($menu as [$label, $routeName, $pattern, $icon, $section])
+                        @if(Route::has($routeName) && $me->hasPermission($section, 'view'))
+                            <li class="nav-item">
+                                <a href="{{ route($routeName) }}"
+                                   class="nav-link {{ request()->routeIs($pattern) ? 'active' : 'text-dark' }}">
+                                    <i class="bi {{ $icon }} me-2"></i>{{ $label }}
+                                </a>
+                            </li>
+                        @endif
+                    @endforeach
+
+                    {{-- Trash: for a Super Admin, and for anyone who may delete bookings, flights or airports --}}
+                    @if(Route::has('admin.trash.index') && ($me->isSuper() || $me->hasPermission('bookings', 'delete') || $me->hasPermission('flights', 'delete') || $me->hasPermission('airports', 'delete')))
+                        <li class="nav-item">
+                            <a href="{{ route('admin.trash.index') }}"
+                               class="nav-link {{ request()->routeIs('admin.trash.*') ? 'active' : 'text-dark' }}">
+                                <i class="bi bi-trash3 me-2"></i>Trash
+                            </a>
+                        </li>
+                    @endif
                 </ul>
 
                 <form method="POST" action="{{ route('admin.logout') }}" class="mt-auto pt-3">
@@ -83,6 +98,9 @@
         <main class="flex-grow-1 p-3 p-lg-4" style="min-width: 0;">
             @if(session('success'))
                 <div class="alert alert-success">{{ session('success') }}</div>
+            @endif
+            @if(session('error'))
+                <div class="alert alert-danger">{{ session('error') }}</div>
             @endif
 
             @yield('content')

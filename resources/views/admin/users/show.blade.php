@@ -28,13 +28,15 @@
                         <dt class="col-sm-3">Reviews and replies</dt><dd class="col-sm-9">{{ $reviews->count() }}</dd>
                     </dl>
                 </div>
-                <div class="col-md-auto">
-                    <form method="POST" action="{{ route('admin.users.destroy', $user) }}" onsubmit="return confirm('Delete this user with all reviews and photos?')">
-                        @csrf
-                        @method('DELETE')
-                        <button type="submit" class="btn btn-outline-danger"><i class="bi bi-trash me-1"></i>Delete user</button>
-                    </form>
-                </div>
+                @adminCan('users', 'delete')
+                    <div class="col-md-auto">
+                        <form method="POST" action="{{ route('admin.users.destroy', $user) }}" onsubmit="return confirm('Delete this user with all reviews and photos?')">
+                            @csrf
+                            @method('DELETE')
+                            <button type="submit" class="btn btn-outline-danger"><i class="bi bi-trash me-1"></i>Delete user</button>
+                        </form>
+                    </div>
+                @endadminCan
             </div>
         </div>
     </div>
@@ -71,7 +73,9 @@
                     </div>
                 @endif
 
-                <a href="{{ route('admin.reviews.show', $review) }}" class="btn btn-sm btn-outline-primary">Open</a>
+                @adminCan('reviews', 'view')
+                    <a href="{{ route('admin.reviews.show', $review) }}" class="btn btn-sm btn-outline-primary">Open</a>
+                @endadminCan
             </div>
         </div>
     @empty

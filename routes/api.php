@@ -1,6 +1,9 @@
 <?php
 
+use App\Http\Controllers\Api\AirportController;
 use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\BookingController;
+use App\Http\Controllers\Api\FlightController;
 use App\Http\Controllers\Api\ChatController;
 use App\Http\Controllers\Api\CityController;
 use App\Http\Controllers\Api\HotelController;
@@ -20,6 +23,9 @@ Route::post('/login', [AuthController::class, 'login']);
 // Open: reading only
 Route::get('/cities', [CityController::class, 'index']);
 Route::get('/cities/{city:slug}', [CityController::class, 'show']);
+Route::get('/airports', [AirportController::class, 'index']);
+Route::get('/flights', [FlightController::class, 'index']);
+Route::get('/flights/{flight}', [FlightController::class, 'show']);
 Route::get('/hotels', [HotelController::class, 'index']);
 Route::get('/hotels/{hotel:slug}', [HotelController::class, 'show']);
 Route::get('/hotels/{hotel:slug}/reviews', [ReviewController::class, 'index']);
@@ -36,6 +42,13 @@ Route::middleware('auth:sanctum')->group(function () {
 
     // AI chat bot (OpenRouter)
     Route::post('/chat', [ChatController::class, 'send']);
+
+    // Bookings: always the logged-in user's own. {booking:code} = the code like GZ-7K3M9Q, not the id.
+    Route::get('/bookings', [BookingController::class, 'index']);
+    Route::post('/bookings', [BookingController::class, 'store']);
+    Route::get('/bookings/{booking:code}', [BookingController::class, 'show']);
+    Route::post('/bookings/{booking:code}/pay', [BookingController::class, 'pay']);
+    Route::post('/bookings/{booking:code}/cancel', [BookingController::class, 'cancel']);
 
     // Writing reviews needs a login
     Route::post('/hotels/{hotel:slug}/reviews', [ReviewController::class, 'store']);

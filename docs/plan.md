@@ -9,8 +9,9 @@ Every day: **morning** read the doc of the day + play the chain game,
 | 2 | **User profile**: update name/phone, avatar upload, change password | File upload, `storage:link`, `$request->user()` | done |
 | 3 | **Hotels + hotel images** (API read with filters, admin CRUD) | `belongsTo` / `hasMany`, query filters, pagination | done |
 | 4 | **Reviews**: rating, comment, photos, replies | Policies (only the owner can edit), `parent_id`, average rating | done |
-| 5 | **Airports + Flights**: search (from, to, date, passengers) | Building a search query, dates | |
-| 6 | **Bookings** up to the "Buy" button, "My bookings", cancel | `DB::transaction`, seats, status | |
+| - | **Admin roles and permissions** (done before day 5, so day 5 and 6 pages are built with it): staff, roles, a permission matrix with View / Create / Update / Delete boxes | Middleware with parameters, `config/` registry, Blade `@adminCan` | done |
+| 5 | **Airports + Flights**: search (from, to, date, passengers). Admin CRUD, soft delete, trash | Building a search query, dates, soft deletes | done |
+| 6 | **Bookings**: book (seats held), fake pay within 5 minutes, "My bookings", cancel with refund rules, admin cancel, trash | `DB::transaction`, `lockForUpdate`, scheduler, status | done |
 | 7 | **AI chat bot** (OpenRouter free model via Laravel `Http`, `POST /api/chat`, stateless with `history`, plus read-only tool calling: `app/Services/ChatTools.php`, max 4 rounds) | Calling an outside service | in progress |
 | 8 | **Vue**: login, cities, hotels, flight search, chat. Map if time is left. | CORS, Bearer token from Vue | |
 
@@ -23,12 +24,17 @@ Every day: **morning** read the doc of the day + play the chain game,
 | hotel_images | hotel_id, path, sort_order |
 | reviews | hotel_id, user_id, parent_id (reply), rating (empty for replies), body |
 | review_images | review_id, path |
-| airports | city_id, name, code |
-| flights | from_airport_id, to_airport_id, airline, flight_number, departs_at, arrives_at, price, seats_total, seats_left |
-| bookings | user_id, flight_id, code, passengers_count, total_price, status |
+| roles, role_permissions | name, is_super / role_id, section, action. `admins` got role_id and is_active |
+| airports | city_id, name, code + soft delete (deleted_at, deleted_by) |
+| flights | from_airport_id, to_airport_id, airline, flight_number, departs_at, arrives_at, price, seats_total, seats_left + soft delete |
+| bookings | user_id, flight_id, code, passengers_count, price_per_passenger, total_price, status, expires_at, paid_at, cancelled_at, cancel_reason, cancelled_by_admin_id, cancellation_fee, refund_amount, refund_status + soft delete |
 | booking_passengers | booking_id, full_name, passport_number, birth_date |
 | chat_messages | user_id, role, content |
 
 Day 3 and 4 notes: [day-3-4-hotels-and-reviews.md](day-3-4-hotels-and-reviews.md)
+
+Roles and permissions: [roles-and-permissions.md](roles-and-permissions.md)
+
+Day 5 and 6 notes (flights, bookings, refunds, trash): [day-5-6-flights-and-bookings.md](day-5-6-flights-and-bookings.md)
 
 Day 7 chat flow (animated, open by double click): [chat-flow-explained.html](chat-flow-explained.html)

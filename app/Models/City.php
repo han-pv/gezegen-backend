@@ -23,6 +23,11 @@ class City extends Model
         return $this->hasMany(Hotel::class);
     }
 
+    public function airports(): HasMany
+    {
+        return $this->hasMany(Airport::class);
+    }
+
     protected function casts(): array
     {
         return [

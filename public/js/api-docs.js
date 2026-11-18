@@ -35,8 +35,32 @@
         };
     }
 
-    function typeOf(schema, resolve) {
+    // Resolve a $ref and merge "allOf" (properties of all parts). "oneOf": use the first choice.
+    function flatten(schema, resolve) {
         schema = resolve(schema);
+
+        if (schema.allOf) {
+            var merged = { type: 'object', properties: {}, required: [] };
+            schema.allOf.forEach(function (part) {
+                part = flatten(part, resolve);
+                Object.keys(part.properties || {}).forEach(function (key) { merged.properties[key] = part.properties[key]; });
+                merged.required = merged.required.concat(part.required || []);
+            });
+            ['nullable', 'description', 'example'].forEach(function (key) {
+                if (schema[key] !== undefined) { merged[key] = schema[key]; }
+            });
+            return merged;
+        }
+
+        if (schema.oneOf && schema.oneOf.length) {
+            return flatten(schema.oneOf[0], resolve);
+        }
+
+        return schema;
+    }
+
+    function typeOf(schema, resolve) {
+        schema = flatten(schema, resolve);
         if (schema.type === 'array') {
             return 'array of ' + typeOf(schema.items || {}, resolve);
         }
@@ -48,7 +72,7 @@
 
     // Build an example value from a schema. "example" wins. Depth limit stops recursive schemas (Review.replies).
     function example(schema, resolve, depth) {
-        schema = resolve(schema);
+        schema = flatten(schema, resolve);
         depth = depth || 0;
         if (schema.example !== undefined) { return schema.example; }
         if (schema.default !== undefined) { return schema.default; }
@@ -78,13 +102,13 @@
 
     // Flat list of fields: {name, type, required, description}. Goes into nested objects/arrays (max 2 levels).
     function fields(schema, resolve, prefix, depth, out) {
-        schema = resolve(schema);
+        schema = flatten(schema, resolve);
         out = out || [];
         prefix = prefix || '';
         depth = depth || 0;
 
         if (schema.type === 'array' && schema.items) {
-            var item = resolve(schema.items);
+            var item = flatten(schema.items, resolve);
             if (item.properties && depth < 2) { fields(item, resolve, prefix + '[]', depth + 1, out); }
             return out;
         }
@@ -92,7 +116,7 @@
         var required = schema.required || [];
         Object.keys(schema.properties || {}).forEach(function (name) {
             var prop = schema.properties[name];
-            var real = resolve(prop);
+            var real = flatten(prop, resolve);
             var nullable = real.nullable ? ', nullable' : '';
             out.push({
                 name: prefix ? prefix + '.' + name : name,
@@ -100,7 +124,7 @@
                 required: required.indexOf(name) !== -1,
                 description: real.description || ''
             });
-            var inner = real.type === 'array' ? resolve(real.items || {}) : real;
+            var inner = real.type === 'array' ? flatten(real.items || {}, resolve) : real;
             if ((real.type === 'object' || inner.properties) && inner.properties && depth < 1) {
                 fields(real.type === 'array' ? real.items : real, resolve, prefix ? prefix + '.' + name : name, depth + 1, out);
             }
@@ -122,6 +146,18 @@
 
     function json(value) {
         return '<pre class="doc-code">' + esc(JSON.stringify(value, null, 2)) + '</pre>';
+    }
+
+    // One example, or several named ones ("examples": {name: {summary, value}}), or one made from the schema.
+    function samples(media, resolve) {
+        if (media.examples) {
+            return Object.keys(media.examples).map(function (name) {
+                var item = media.examples[name];
+                return '<div class="small text-muted mt-1">' + esc(item.summary || name) + '</div>' + json(item.value);
+            }).join('');
+        }
+
+        return json(media.example !== undefined ? media.example : example(media.schema || {}, resolve));
     }
 
     function parametersTable(params, resolve) {
@@ -149,8 +185,7 @@
             var media = body.content[type];
             html += '<div class="mb-1"><span class="badge text-bg-secondary">' + esc(type) + '</span></div>';
             html += fieldsTable(fields(media.schema || {}, resolve));
-            var sample = media.example !== undefined ? media.example : example(media.schema || {}, resolve);
-            html += json(sample);
+            html += samples(media, resolve);
         });
         return html;
     }
@@ -167,8 +202,7 @@
                 if (list.length) {
                     html += '<details class="mt-1"><summary class="small text-muted">Fields</summary>' + fieldsTable(list) + '</details>';
                 }
-                var sample = media.example !== undefined ? media.example : example(media.schema || {}, resolve);
-                html += json(sample);
+                html += samples(media, resolve);
             });
             html += '</div>';
         });

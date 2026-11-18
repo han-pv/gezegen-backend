@@ -6,6 +6,10 @@
     <h1 class="h4 mb-1">Dashboard</h1>
     <p class="text-muted">Hello, {{ auth('admin')->user()->name }}.</p>
 
+    @if(count($counts) === 0)
+        <div class="alert alert-info">Your role has no pages yet. Ask a Super Admin to give your role some permissions.</div>
+    @endif
+
     <div class="row g-3">
         @foreach($counts as [$title, $count, $routeName, $icon])
             <div class="col-6 col-lg-3">

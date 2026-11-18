@@ -60,41 +60,67 @@ app/
         CityController.php      index, show
         HotelController.php     index (filters), show
         ReviewController.php    index, store, reply, update, destroy
+        AirportController.php   index
+        FlightController.php    index (search), show
+        BookingController.php   index, store, show, pay, cancel (all call App\Services\BookingService)
       Admin/
         LoginController.php     show, login, logout
-        DashboardController.php index
+        DashboardController.php index (cards, only for sections the role may view)
         CityController.php      index, create, store, edit, update, destroy
         HotelController.php     index, create, store, edit, update, destroy (cover + gallery)
         ReviewController.php    index, show, destroy
         UserController.php      index, show, destroy
         ProfileController.php   show, updatePassword (the admin's own page)
+        AirportController.php   index, create, store, edit, update, destroy (= trash)
+        FlightController.php    index, show (seats + passenger list), create, store, edit, update, destroy (= trash)
+        BookingController.php   index, show, cancel, destroy (= trash)
+        TrashController.php     index, restore, forceDelete (bookings, flights, airports)
+        StaffController.php     index, create, store, edit, update, destroy
+        RoleController.php      index, create, store, edit, update, destroy (the permission matrix)
     Middleware/
-      AdminAuth.php             "admin logged in?" else -> /admin/login
+      AdminAuth.php             "admin logged in?" else -> /admin/login. A disabled admin is logged out here.
       AdminGuest.php            "already logged in?" -> /admin
+      AdminCan.php              ->middleware('admin.can:cities,view'): does the ROLE allow it? else 403
     Resources/
       CityResource.php  HotelResource.php  ReviewResource.php
-      UserResource.php
+      UserResource.php  AirportResource.php  FlightResource.php  BookingResource.php
   Policies/
     ReviewPolicy.php            only the author edits or deletes
+    BookingPolicy.php           only the owner sees, pays or cancels
   Services/
     ChatTools.php               read-only tools for the AI chat: definitions(), run()
+    BookingService.php          create, pay, cancel, expireDue: ALL seat and money rules live here
+  Exceptions/
+    BookingException.php        a booking rule was broken (API answers 422 with a "code")
+  Console/Commands/
+    ExpireBookings.php          php artisan bookings:expire (scheduled every minute in routes/console.php)
   Models/
-    Admin.php  City.php  User.php
+    Admin.php  City.php  User.php  Role.php  RolePermission.php
     Hotel.php  HotelImage.php  Review.php  ReviewImage.php
+    Airport.php  Flight.php  Booking.php  BookingPassenger.php
+    Concerns/Trashable.php      soft delete that remembers WHO trashed the record
 bootstrap/app.php               middleware names, API errors as JSON
 config/auth.php                 guards: web (users), admin (admins)
+config/permissions.php          admin sections and their actions (the rows and boxes of the role form)
 database/
   migrations/  factories/  seeders/
 resources/views/admin/
-  layouts/app.blade.php         navbar + sidebar
+  layouts/app.blade.php         navbar + sidebar (a link shows only when the role may view that section)
   login.blade.php  dashboard.blade.php
-resources/views/docs/api.blade.php   API docs page (/docs)
-public/js/api-docs.js                Draws the page from openapi.json (offline, no libraries)
   cities/index.blade.php  cities/form.blade.php
   hotels/index.blade.php  hotels/form.blade.php
   reviews/index.blade.php  reviews/show.blade.php  reviews/_card.blade.php
   users/index.blade.php  users/show.blade.php
   profile.blade.php
+  airports/index.blade.php  airports/form.blade.php
+  flights/index.blade.php  flights/form.blade.php  flights/show.blade.php
+  bookings/index.blade.php  bookings/show.blade.php
+  trash/index.blade.php
+  staff/index.blade.php  staff/form.blade.php
+  roles/index.blade.php  roles/form.blade.php
+resources/views/errors/403.blade.php  "No permission" page
+resources/views/docs/api.blade.php    API docs page (/docs)
+public/js/api-docs.js                 Draws the docs page from openapi.json (offline, no libraries)
 routes/
   api.php      /api/...
   admin.php    /admin/...
@@ -106,6 +132,8 @@ docs/
   day-2-user-profile.html
   day-3-4-hotels-and-reviews.md
   admin-users-reviews-profile.md
+  roles-and-permissions.md      staff, roles, the permission matrix
+  day-5-6-flights-and-bookings.md   airports, flights, bookings, payment time, refunds, trash
   chat-flow-explained.html      animated walk-through of POST /api/chat with tool calls (open by double click)
   openapi.json                  API docs source (page at /docs, import into Bruno)
   plan.md
@@ -125,7 +153,29 @@ Every table has `id`, `created_at`, `updated_at` unless noted.
 | name | string | |
 | username | string | unique, used to log in |
 | password | string | hashed (cast `hashed`) |
+| role_id | foreignId | nullable, `roles.id`, restrict. No role = can open nothing but the dashboard and own profile. |
+| is_active | boolean | default true. false = cannot log in, and is logged out at the next click. |
 | remember_token | string | nullable |
+
+### roles
+
+| Column | Type | Notes |
+|---|---|---|
+| name | string | unique |
+| description | string | nullable |
+| is_super | boolean | true = can do everything, cannot be edited or deleted. The migration creates "Super Admin". |
+
+### role_permissions (no timestamps)
+
+One row per ticked box.
+
+| Column | Type | Notes |
+|---|---|---|
+| role_id | foreignId | cascade |
+| section | string(50) | `bookings`, `cities` ... (see `config/permissions.php`) |
+| action | string(20) | `view`, `create`, `update`, `delete` |
+
+Unique: `(role_id, section, action)`.
 
 ### users (tourists)
 
@@ -201,6 +251,58 @@ Every table has `id`, `created_at`, `updated_at` unless noted.
 | review_id | foreignId | cascade |
 | path | string | |
 
+### airports (day 5)
+
+Soft delete: `deleted_at`, and `deleted_by` (the admin who trashed it, `admins.id`, null on delete).
+
+| Column | Type | Notes |
+|---|---|---|
+| city_id | foreignId | restrict: a city with airports cannot be deleted |
+| name | string | |
+| code | string(3) | unique (also against the trash), upper case |
+
+### flights (day 5)
+
+Soft delete + `deleted_by`, as above.
+
+| Column | Type | Notes |
+|---|---|---|
+| from_airport_id, to_airport_id | foreignId | restrict |
+| airline, flight_number | string | |
+| departs_at, arrives_at | dateTime | |
+| price | decimal(10,2) | for ONE passenger |
+| seats_total | unsigned int | the limit of this flight |
+| seats_left | unsigned int | goes down on booking, up on cancel |
+
+### bookings (day 6)
+
+Soft delete + `deleted_by`, as above.
+
+| Column | Type | Notes |
+|---|---|---|
+| code | string(12) | unique, `GZ-7K3M9Q`, used in the API URLs |
+| user_id | foreignId | cascade |
+| flight_id | foreignId | restrict |
+| passengers_count | tinyint | 1 to 9 |
+| price_per_passenger | decimal(10,2) | a copy of the flight price at booking time |
+| total_price | decimal(10,2) | calculated by the server |
+| status | string | `pending`, `confirmed`, `cancelled` |
+| expires_at | dateTime | pending only: pay before this |
+| paid_at, cancelled_at | dateTime | nullable |
+| cancel_reason | string | `customer`, `staff`, `payment_timeout` |
+| cancelled_by_admin_id | foreignId | nullable, set when staff cancelled |
+| cancellation_fee, refund_amount | decimal(10,2) | nullable, only for bookings that were paid |
+| refund_status | string | `paid`: only a record, no real money moves |
+
+### booking_passengers (day 6)
+
+| Column | Type | Notes |
+|---|---|---|
+| booking_id | foreignId | cascade |
+| full_name | string | |
+| passport_number | string(20) | stored in full, masked in the API |
+| birth_date | date | |
+
 ### Laravel's own tables
 
 `password_reset_tokens`, `sessions` (admin login), `cache`, `cache_locks`, `jobs`, `job_batches`, `failed_jobs`.
@@ -219,6 +321,14 @@ Every table has `id`, `created_at`, `updated_at` unless noted.
 | POST | `/api/logout` | Api\AuthController@logout | token |
 | GET | `/api/cities` | Api\CityController@index | open |
 | GET | `/api/cities/{city:slug}` | Api\CityController@show | open |
+| GET | `/api/airports` | Api\AirportController@index | open |
+| GET | `/api/flights` | Api\FlightController@index | open |
+| GET | `/api/flights/{flight}` | Api\FlightController@show | open |
+| GET | `/api/bookings` | Api\BookingController@index | token |
+| POST | `/api/bookings` | Api\BookingController@store | token |
+| GET | `/api/bookings/{booking:code}` | Api\BookingController@show | token, owner |
+| POST | `/api/bookings/{booking:code}/pay` | Api\BookingController@pay | token, owner |
+| POST | `/api/bookings/{booking:code}/cancel` | Api\BookingController@cancel | token, owner |
 | GET | `/api/hotels` | Api\HotelController@index | open |
 | GET | `/api/hotels/{hotel:slug}` | Api\HotelController@show | open |
 | GET | `/api/hotels/{hotel:slug}/reviews` | Api\ReviewController@index | open |
@@ -263,6 +373,20 @@ Every table has `id`, `created_at`, `updated_at` unless noted.
 | GET | `/admin/reviews` | admin.reviews.index | ReviewController@index |
 | GET | `/admin/reviews/{review}` | admin.reviews.show | ReviewController@show |
 | DELETE | `/admin/reviews/{review}` | admin.reviews.destroy | ReviewController@destroy |
+| GET, POST, PUT, DELETE | `/admin/airports` ... | admin.airports.* | AirportController (index, create, store, edit, update, destroy) |
+| GET, POST, PUT, DELETE | `/admin/flights` ... | admin.flights.* | FlightController (the same 6, plus `show` at `/admin/flights/{flight}`) |
+| GET | `/admin/bookings` | admin.bookings.index | BookingController@index |
+| GET | `/admin/bookings/{booking}` | admin.bookings.show | BookingController@show |
+| POST | `/admin/bookings/{booking}/cancel` | admin.bookings.cancel | BookingController@cancel |
+| DELETE | `/admin/bookings/{booking}` | admin.bookings.destroy | BookingController@destroy |
+| GET | `/admin/trash` | admin.trash.index | TrashController@index |
+| POST | `/admin/trash/{type}/{id}/restore` | admin.trash.restore | TrashController@restore |
+| DELETE | `/admin/trash/{type}/{id}` | admin.trash.force-delete | TrashController@forceDelete |
+| GET, POST, PUT, DELETE | `/admin/staff` ... | admin.staff.* | StaffController (index, create, store, edit, update, destroy) |
+| GET, POST, PUT, DELETE | `/admin/roles` ... | admin.roles.* | RoleController (index, create, store, edit, update, destroy) |
+
+Every admin route except the login, the dashboard, "My profile" and the trash page has a permission
+(`admin.can:section,action`, see `config/permissions.php`). The trash page and its buttons check the "Delete" box of each section inside the controller.
 
 ---
 
@@ -278,6 +402,8 @@ Every table has `id`, `created_at`, `updated_at` unless noted.
 ```
 php artisan migrate:fresh --seed     # rebuild everything (deletes data!)
 php artisan serve                    # http://127.0.0.1:8000
+php artisan schedule:work            # keep it running: cancels unpaid bookings every minute (on a server: cron "* * * * * php artisan schedule:run")
+php artisan bookings:expire          # the same job, once, by hand
 php artisan route:list --except-vendor
 php artisan test
 ```

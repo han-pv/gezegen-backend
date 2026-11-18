@@ -16,6 +16,8 @@
     { "name": "Profile", "description": "The logged-in user's own data (all locked)" },
     { "name": "Cities", "description": "Open, read only" },
     { "name": "Hotels", "description": "Open, read only. Writing hotels is done in the admin panel." },
+    { "name": "Flights", "description": "Airports and flight search. Open, read only. Flights are created in the admin panel. One way, direct flights only." },
+    { "name": "Bookings", "description": "All locked: a customer sees and changes only their own bookings. Flow: POST /bookings (seats are held, status pending) then POST /bookings/{code}/pay within 5 minutes (status confirmed). Not paid in time = cancelled automatically." },
     { "name": "Reviews", "description": "Reading is open. Writing needs a token. Edit and delete: only the author." },
     { "name": "Chat", "description": "AI travel assistant (OpenRouter). Needs a token. Nothing is saved on the server." }
   ],
@@ -221,6 +223,142 @@
         }
       }
     },
+    "/airports": {
+      "get": {
+        "tags": ["Flights"],
+        "summary": "List airports",
+        "description": "All airports A to Z, no pagination. Good for a from / to picker. Airports in hidden cities are left out.",
+        "security": [],
+        "parameters": [
+          { "name": "q", "in": "query", "schema": { "type": "string", "maxLength": 100 }, "description": "Part of the airport name, the code or the city name", "example": "ist" },
+          { "name": "city", "in": "query", "schema": { "type": "string" }, "description": "City slug", "example": "istanbul" }
+        ],
+        "responses": {
+          "200": { "description": "Airports", "content": { "application/json": { "schema": { "type": "object", "properties": { "data": { "type": "array", "items": { "$ref": "#/components/schemas/Airport" } } } } } } },
+          "422": { "$ref": "#/components/responses/ValidationError" }
+        }
+      }
+    },
+    "/flights": {
+      "get": {
+        "tags": ["Flights"],
+        "summary": "Search flights",
+        "description": "Only flights that have not left yet and still have enough free seats. One way, direct flights. `from` and `to` take an airport code (`IST`) or a city slug (`istanbul`). A wrong value answers 422.",
+        "security": [],
+        "parameters": [
+          { "name": "from", "in": "query", "schema": { "type": "string" }, "description": "Airport code or city slug", "example": "ASB" },
+          { "name": "to", "in": "query", "schema": { "type": "string" }, "description": "Airport code or city slug", "example": "istanbul" },
+          { "name": "date", "in": "query", "schema": { "type": "string", "format": "date" }, "description": "Day of departure, `YYYY-MM-DD`, today or later", "example": "2026-12-24" },
+          { "name": "passengers", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 9, "default": 1 }, "description": "Flights with fewer free seats are left out" },
+          { "name": "sort", "in": "query", "schema": { "type": "string", "enum": ["departure", "price"], "default": "departure" }, "description": "Earliest first, or cheapest first" },
+          { "name": "per_page", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 50, "default": 12 } },
+          { "name": "page", "in": "query", "schema": { "type": "integer", "minimum": 1, "default": 1 } }
+        ],
+        "responses": {
+          "200": { "description": "A page of flights", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/FlightPage" } } } },
+          "422": { "$ref": "#/components/responses/ValidationError" }
+        }
+      }
+    },
+    "/flights/{id}": {
+      "get": {
+        "tags": ["Flights"],
+        "summary": "One flight",
+        "description": "A flight that already left (or was deleted by staff) answers 404.",
+        "security": [],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" }, "description": "Flight id" }],
+        "responses": {
+          "200": { "description": "The flight", "content": { "application/json": { "schema": { "type": "object", "properties": { "data": { "$ref": "#/components/schemas/Flight" } } } } } },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/bookings": {
+      "get": {
+        "tags": ["Bookings"],
+        "summary": "My bookings",
+        "description": "Newest first, 10 per page. Only the logged-in user's own bookings. Unpaid bookings whose time is over are shown as cancelled. Passengers are not in the list, open one booking to see them.",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "name": "page", "in": "query", "schema": { "type": "integer", "minimum": 1, "default": 1 } }],
+        "responses": {
+          "200": { "description": "A page of bookings", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/BookingPage" } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" }
+        }
+      },
+      "post": {
+        "tags": ["Bookings"],
+        "summary": "Book a flight",
+        "description": "Takes the seats right away. The booking starts as `pending` and you have **5 minutes** to call `POST /bookings/{code}/pay` (`expires_at` says when). The price is calculated by the server (price per passenger x passengers), never taken from the request. Up to 9 passengers.\n\nBusiness errors answer **422** with a `code`: `not_enough_seats`, `flight_unavailable`.",
+        "security": [{ "bearerAuth": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/BookingRequest" },
+              "example": {
+                "flight_id": 1,
+                "passengers": [
+                  { "full_name": "Aman Berdiyev", "passport_number": "A1234567", "birth_date": "1990-05-17" },
+                  { "full_name": "Maya Berdiyeva", "passport_number": "A7654321", "birth_date": "1993-11-02" }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": { "description": "Booking made (pending)", "content": { "application/json": { "schema": { "type": "object", "properties": { "data": { "$ref": "#/components/schemas/Booking" } } } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "422": { "$ref": "#/components/responses/BookingError" }
+        }
+      }
+    },
+    "/bookings/{code}": {
+      "get": {
+        "tags": ["Bookings"],
+        "summary": "One of my bookings",
+        "description": "With the passengers. The passport number is masked: only the last 3 characters show. Someone else's booking answers 403.",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/BookingCode" }],
+        "responses": {
+          "200": { "description": "The booking", "content": { "application/json": { "schema": { "type": "object", "properties": { "data": { "$ref": "#/components/schemas/Booking" } } } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/bookings/{code}/pay": {
+      "post": {
+        "tags": ["Bookings"],
+        "summary": "Pay (the Buy button)",
+        "description": "A fake payment: calling this is paying. No body. The status becomes `confirmed`.\n\nAnswers **422** with a `code`:\n- `payment_expired`: the payment time (5 minutes) is over. The booking was cancelled and the seats went back. The message says: *Time is up ... Please make a new booking.*\n- `already_paid`: it is paid already.\n- `booking_cancelled`: it was cancelled (by you or by staff).",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/BookingCode" }],
+        "responses": {
+          "200": { "description": "Paid. Status is confirmed.", "content": { "application/json": { "schema": { "type": "object", "properties": { "data": { "$ref": "#/components/schemas/Booking" } } } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "422": { "$ref": "#/components/responses/BookingError" }
+        }
+      }
+    },
+    "/bookings/{code}/cancel": {
+      "post": {
+        "tags": ["Bookings"],
+        "summary": "Cancel a booking",
+        "description": "You can always cancel. No body. The seats go back to the flight (not when the flight already left).\n\n**Money** (only for a booking that was paid):\n- More than **24 hours** before departure: everything is refunded.\n- **24 hours or less** before departure (or after it): the company keeps **40%**, **60%** is refunded.\n- A booking that was never paid has nothing to refund.\n\nThere is no real money movement: `refund_status` = `paid` only records it. Before cancelling, `refund_if_cancelled_now` on the booking shows what you would get back.\n\nThe percentages and hours are constants at the top of `App\\Models\\Booking`.\n\nCancelling twice answers **422** with code `already_cancelled`.",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/BookingCode" }],
+        "responses": {
+          "200": { "description": "Cancelled", "content": { "application/json": { "schema": { "type": "object", "properties": { "data": { "$ref": "#/components/schemas/Booking" } } } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "422": { "$ref": "#/components/responses/BookingError" }
+        }
+      }
+    },
     "/hotels": {
       "get": {
         "tags": ["Hotels"],
@@ -376,9 +514,23 @@
     },
     "parameters": {
       "Slug": { "name": "slug", "in": "path", "required": true, "schema": { "type": "string" }, "description": "The slug, for example `istanbul`", "example": "istanbul" },
-      "ReviewId": { "name": "id", "in": "path", "required": true, "schema": { "type": "integer" }, "description": "Review id" }
+      "ReviewId": { "name": "id", "in": "path", "required": true, "schema": { "type": "integer" }, "description": "Review id" },
+      "BookingCode": { "name": "code", "in": "path", "required": true, "schema": { "type": "string" }, "description": "Booking code, for example `GZ-7K3M9Q`", "example": "GZ-7K3M9Q" }
     },
     "responses": {
+      "BookingError": {
+        "description": "Validation failed (`errors` lists the bad fields), or a booking rule was broken (`code` tells which one, see below).",
+        "content": {
+          "application/json": {
+            "schema": { "oneOf": [{ "$ref": "#/components/schemas/ValidationError" }, { "$ref": "#/components/schemas/BookingErrorBody" }] },
+            "examples": {
+              "not_enough_seats": { "summary": "Not enough seats", "value": { "message": "Not enough seats left on this flight.", "code": "not_enough_seats" } },
+              "payment_expired": { "summary": "Paid too late", "value": { "message": "Time is up: the payment was not made within 5 minutes, so the booking was cancelled. Please make a new booking.", "code": "payment_expired" } },
+              "already_cancelled": { "summary": "Cancelled twice", "value": { "message": "This booking is already cancelled.", "code": "already_cancelled" } }
+            }
+          }
+        }
+      },
       "Unauthenticated": {
         "description": "No token, or the token is wrong or deleted",
         "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" }, "example": { "message": "Unauthenticated." } } }
@@ -542,6 +694,112 @@
           "photos": { "type": "array", "items": { "$ref": "#/components/schemas/Image" } },
           "replies": { "type": "array", "description": "Only on GET /hotels/{slug}/reviews and PUT", "items": { "$ref": "#/components/schemas/Review" } },
           "created_at": { "type": "string", "format": "date-time" }
+        }
+      },
+      "Airport": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "integer" },
+          "name": { "type": "string", "example": "Istanbul Airport" },
+          "code": { "type": "string", "example": "IST", "description": "3-letter code" },
+          "city": { "$ref": "#/components/schemas/City" }
+        }
+      },
+      "Flight": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "integer" },
+          "airline": { "type": "string", "example": "Turkmenistan Airlines" },
+          "flight_number": { "type": "string", "example": "T5101" },
+          "departs_at": { "type": "string", "format": "date-time" },
+          "arrives_at": { "type": "string", "format": "date-time" },
+          "duration_minutes": { "type": "integer", "example": 235 },
+          "price": { "type": "number", "example": 320.5, "description": "For ONE passenger" },
+          "seats_left": { "type": "integer", "example": 42 },
+          "from": { "$ref": "#/components/schemas/Airport" },
+          "to": { "$ref": "#/components/schemas/Airport" }
+        }
+      },
+      "FlightPage": {
+        "type": "object",
+        "properties": {
+          "data": { "type": "array", "items": { "$ref": "#/components/schemas/Flight" } },
+          "links": { "$ref": "#/components/schemas/PaginationLinks" },
+          "meta": { "$ref": "#/components/schemas/PaginationMeta" }
+        }
+      },
+      "BookingRequest": {
+        "type": "object",
+        "required": ["flight_id", "passengers"],
+        "properties": {
+          "flight_id": { "type": "integer" },
+          "passengers": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 9,
+            "items": {
+              "type": "object",
+              "required": ["full_name", "passport_number", "birth_date"],
+              "properties": {
+                "full_name": { "type": "string", "maxLength": 255 },
+                "passport_number": { "type": "string", "minLength": 5, "maxLength": 20, "description": "Letters and numbers only" },
+                "birth_date": { "type": "string", "format": "date", "description": "YYYY-MM-DD, in the past" }
+              }
+            }
+          }
+        }
+      },
+      "BookingPassenger": {
+        "type": "object",
+        "properties": {
+          "full_name": { "type": "string" },
+          "passport_number": { "type": "string", "example": "*****567", "description": "Masked: only the last 3 characters" },
+          "birth_date": { "type": "string", "format": "date" }
+        }
+      },
+      "RefundPreview": {
+        "type": "object",
+        "description": "What the customer would get if the booking were cancelled right now",
+        "properties": {
+          "cancellation_fee": { "type": "number", "example": 0, "description": "What the company keeps" },
+          "refund_amount": { "type": "number", "example": 641 }
+        }
+      },
+      "Booking": {
+        "type": "object",
+        "properties": {
+          "code": { "type": "string", "example": "GZ-7K3M9Q", "description": "Use this in the URLs" },
+          "status": { "type": "string", "enum": ["pending", "confirmed", "cancelled"] },
+          "passengers_count": { "type": "integer" },
+          "price_per_passenger": { "type": "number", "description": "A copy of the flight price at booking time" },
+          "total_price": { "type": "number" },
+          "expires_at": { "type": "string", "format": "date-time", "nullable": true, "description": "Pending only: pay before this time" },
+          "can_pay": { "type": "boolean", "description": "true while pending and the time is not over" },
+          "paid_at": { "type": "string", "format": "date-time", "nullable": true },
+          "cancelled_at": { "type": "string", "format": "date-time", "nullable": true },
+          "cancel_reason": { "type": "string", "nullable": true, "enum": ["customer", "staff", "payment_timeout"] },
+          "cancellation_fee": { "type": "number", "nullable": true, "description": "What the company kept (paid bookings only)" },
+          "refund_amount": { "type": "number", "nullable": true, "description": "What goes back to the customer (paid bookings only)" },
+          "refund_status": { "type": "string", "nullable": true, "example": "paid", "description": "Only a record, no real money moves" },
+          "refund_if_cancelled_now": { "allOf": [{ "$ref": "#/components/schemas/RefundPreview" }], "nullable": true, "description": "Confirmed bookings only" },
+          "flight": { "$ref": "#/components/schemas/Flight" },
+          "passengers": { "type": "array", "description": "Only on POST /bookings and on one booking, not in the list", "items": { "$ref": "#/components/schemas/BookingPassenger" } },
+          "created_at": { "type": "string", "format": "date-time" }
+        }
+      },
+      "BookingPage": {
+        "type": "object",
+        "properties": {
+          "data": { "type": "array", "items": { "$ref": "#/components/schemas/Booking" } },
+          "links": { "$ref": "#/components/schemas/PaginationLinks" },
+          "meta": { "$ref": "#/components/schemas/PaginationMeta" }
+        }
+      },
+      "BookingErrorBody": {
+        "type": "object",
+        "properties": {
+          "message": { "type": "string" },
+          "code": { "type": "string", "enum": ["not_enough_seats", "flight_unavailable", "payment_expired", "already_paid", "booking_cancelled", "already_cancelled"] }
         }
       },
       "PaginationLinks": {

@@ -18,13 +18,7 @@ class AdminHotelTest extends TestCase
 
     private function loginAdmin(): void
     {
-        $admin = new Admin();
-        $admin->name = 'Admin';
-        $admin->username = 'admin';
-        $admin->password = 'password';
-        $admin->save();
-
-        $this->actingAs($admin, 'admin');
+        $this->actingAs($this->createAdmin(), 'admin'); // a Super Admin
     }
 
     public function test_guest_is_sent_to_login(): void

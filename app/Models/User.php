@@ -29,6 +29,23 @@ class User extends Authenticatable
         return $this->hasMany(Review::class);
     }
 
+    public function bookings(): HasMany
+    {
+        return $this->hasMany(Booking::class);
+    }
+
+    /**
+     * Does this user still hold seats on a flight that has not left (pending or confirmed booking)?
+     * Such a user cannot be deleted: cancel the bookings first.
+     */
+    public function hasActiveBookings(): bool
+    {
+        return $this->bookings()
+            ->holding()
+            ->whereHas('flight', fn ($flight) => $flight->where('departs_at', '>', now()))
+            ->exists();
+    }
+
     /**
      * Delete the user and everything that belongs to this user:
      * tokens, avatar file, reviews and replies (database cascade) and their photo files.

@@ -118,6 +118,13 @@ class CityController extends Controller
      */
     public function destroy(City $city)
     {
+        // Airports (even in the trash) keep their city: the database refuses to delete it.
+        if ($city->airports()->withTrashed()->exists()) {
+            return redirect()
+                ->route('admin.cities.index')
+                ->with('error', 'This city has airports. Delete the airports first (also from the trash).');
+        }
+
         $city->delete();
 
         return redirect()

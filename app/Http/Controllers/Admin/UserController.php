@@ -56,6 +56,12 @@ class UserController extends Controller
      */
     public function destroy(User $user)
     {
+        // Seats are held by this user: cancel the bookings first, so the seats go back to the flights.
+        if ($user->hasActiveBookings()) {
+            return redirect()->route('admin.users.show', $user)
+                ->with('error', 'This user has active bookings. Cancel them first.');
+        }
+
         $user->deleteWithFiles();
 
         return redirect()->route('admin.users.index')->with('success', 'User deleted.');

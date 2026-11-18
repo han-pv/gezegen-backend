@@ -13,13 +13,7 @@ class AdminCityTest extends TestCase
 
     private function admin(): Admin
     {
-        $admin = new Admin();
-        $admin->name = 'Admin';
-        $admin->username = 'admin';
-        $admin->password = 'password';
-        $admin->save();
-
-        return $admin;
+        return $this->createAdmin(); // a Super Admin
     }
 
     public function test_guest_is_sent_to_login(): void

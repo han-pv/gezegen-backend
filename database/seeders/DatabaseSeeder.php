@@ -17,6 +17,8 @@ class DatabaseSeeder extends Seeder
             // CitySeeder::class,
             HotelSeeder::class,
             ReviewSeeder::class,
+            AirportSeeder::class,
+            FlightSeeder::class,
         ]);
     }
 }

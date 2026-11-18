@@ -29,13 +29,18 @@ class LoginController extends Controller
         $credentials = [
             'username' => $request->input('username'),
             'password' => $request->input('password'),
+            'is_active' => true,   // a disabled admin cannot log in (same message, we do not tell why)
         ];
 
+        
         // attempt() finds the admin by username, checks the password hash,
         // and if it is right, saves the admin id in the session.
         if (! Auth::guard('admin')->attempt($credentials)) {
+
+            $ms = $request->username;
+
             return back()
-                ->withErrors(['username' => 'Username or password is wrong.'])
+            ->withErrors(['username' => $ms])
                 ->onlyInput('username');
         }
 
