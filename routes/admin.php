@@ -6,11 +6,13 @@ use App\Http\Controllers\Admin\CityController;
 use App\Http\Controllers\Admin\FlightController;
 use App\Http\Controllers\Admin\TrashController;
 use App\Http\Controllers\Admin\DashboardController;
+use App\Http\Controllers\Admin\HotelBookingController;
 use App\Http\Controllers\Admin\HotelController;
 use App\Http\Controllers\Admin\LoginController;
 use App\Http\Controllers\Admin\ProfileController;
 use App\Http\Controllers\Admin\ReviewController;
 use App\Http\Controllers\Admin\RoleController;
+use App\Http\Controllers\Admin\RoomController;
 use App\Http\Controllers\Admin\StaffController;
 use App\Http\Controllers\Admin\UserController;
 use Illuminate\Support\Facades\Route;
@@ -58,6 +60,14 @@ Route::prefix('admin')->name('admin.')->group(function () use ($can) {
         Route::put('/hotels/{hotel}', [HotelController::class, 'update'])->name('hotels.update')->middleware($can('hotels', 'update'));
         Route::delete('/hotels/{hotel}', [HotelController::class, 'destroy'])->name('hotels.destroy')->middleware($can('hotels', 'delete'));
 
+        // Rooms of a hotel (part of the hotel: seeing them needs Hotels "View", changing them Hotels "Update")
+        Route::get('/hotels/{hotel}/rooms', [RoomController::class, 'index'])->name('rooms.index')->middleware($can('hotels', 'view'));
+        Route::get('/hotels/{hotel}/rooms/create', [RoomController::class, 'create'])->name('rooms.create')->middleware($can('hotels', 'update'));
+        Route::post('/hotels/{hotel}/rooms', [RoomController::class, 'store'])->name('rooms.store')->middleware($can('hotels', 'update'));
+        Route::get('/hotels/{hotel}/rooms/{room}/edit', [RoomController::class, 'edit'])->name('rooms.edit')->middleware($can('hotels', 'update'))->scopeBindings();
+        Route::put('/hotels/{hotel}/rooms/{room}', [RoomController::class, 'update'])->name('rooms.update')->middleware($can('hotels', 'update'))->scopeBindings();
+        Route::delete('/hotels/{hotel}/rooms/{room}', [RoomController::class, 'destroy'])->name('rooms.destroy')->middleware($can('hotels', 'update'))->scopeBindings();
+
         // Airports
         Route::get('/airports', [AirportController::class, 'index'])->name('airports.index')->middleware($can('airports', 'view'));
         Route::get('/airports/create', [AirportController::class, 'create'])->name('airports.create')->middleware($can('airports', 'create'));
@@ -81,7 +91,13 @@ Route::prefix('admin')->name('admin.')->group(function () use ($can) {
         Route::post('/bookings/{booking}/cancel', [BookingController::class, 'cancel'])->name('bookings.cancel')->middleware($can('bookings', 'update'));
         Route::delete('/bookings/{booking}', [BookingController::class, 'destroy'])->name('bookings.destroy')->middleware($can('bookings', 'delete'));
 
-        // Trash: bookings, flights, airports. The permission ("Delete" of that section) is checked inside the controller.
+        // Hotel bookings (customers make them in the API; staff can look, cancel and clean up)
+        Route::get('/hotel-bookings', [HotelBookingController::class, 'index'])->name('hotel-bookings.index')->middleware($can('hotel_bookings', 'view'));
+        Route::get('/hotel-bookings/{booking}', [HotelBookingController::class, 'show'])->name('hotel-bookings.show')->middleware($can('hotel_bookings', 'view'));
+        Route::post('/hotel-bookings/{booking}/cancel', [HotelBookingController::class, 'cancel'])->name('hotel-bookings.cancel')->middleware($can('hotel_bookings', 'update'));
+        Route::delete('/hotel-bookings/{booking}', [HotelBookingController::class, 'destroy'])->name('hotel-bookings.destroy')->middleware($can('hotel_bookings', 'delete'));
+
+        // Trash: bookings, hotel bookings, flights, airports. The permission ("Delete" of that section) is checked inside the controller.
         Route::get('/trash', [TrashController::class, 'index'])->name('trash.index');
         Route::post('/trash/{type}/{id}/restore', [TrashController::class, 'restore'])->name('trash.restore')->whereNumber('id');
         Route::delete('/trash/{type}/{id}', [TrashController::class, 'forceDelete'])->name('trash.force-delete')->whereNumber('id');

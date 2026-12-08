@@ -49,6 +49,7 @@
                             </td>
                             <td class="text-end">
                                 <div class="d-inline-flex gap-1">
+                                    <a href="{{ route('admin.rooms.index', $hotel) }}" class="btn btn-sm btn-outline-dark">Rooms ({{ $hotel->rooms_count }})</a>
                                     @adminCan('hotels', 'update')
                                         <a href="{{ route('admin.hotels.edit', $hotel) }}" class="btn btn-sm btn-outline-primary">Edit</a>
                                     @endadminCan

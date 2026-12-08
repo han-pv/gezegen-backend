@@ -37,6 +37,10 @@
                                         <code>{{ $item->code }}</code>
                                         <span class="text-muted">{{ $item->user->name }}, {{ $item->flight->flight_number }} ({{ $item->flight->fromAirport->code }} &rarr; {{ $item->flight->toAirport->code }})</span>
                                         <span class="badge text-bg-secondary">{{ ucfirst($item->status) }}</span>
+                                    @elseif($key === 'hotel_bookings')
+                                        <code>{{ $item->code }}</code>
+                                        <span class="text-muted">{{ $item->user->name }}, {{ $item->hotel->name }} ({{ $item->room->name }}), {{ $item->check_in->format('Y-m-d') }} &rarr; {{ $item->check_out->format('Y-m-d') }}</span>
+                                        <span class="badge text-bg-secondary">{{ ucfirst($item->status) }}</span>
                                     @elseif($key === 'flights')
                                         <strong>{{ $item->flight_number }}</strong>
                                         <span class="text-muted">{{ $item->fromAirport->code }} &rarr; {{ $item->toAirport->code }}, {{ $item->departs_at->format('Y-m-d H:i') }}</span>

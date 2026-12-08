@@ -6,10 +6,11 @@ use App\Http\Controllers\Controller;
 use App\Models\Airport;
 use App\Models\Booking;
 use App\Models\Flight;
+use App\Models\HotelBooking;
 use Illuminate\Support\Facades\Auth;
 
 /**
- * The trash: bookings, flights and airports that were soft deleted.
+ * The trash: bookings, hotel bookings, flights and airports that were soft deleted.
  *
  * - A Super Admin sees ALL trashed records.
  * - Everybody else sees only the records THEY put in the trash, and only in sections where their role has "Delete".
@@ -20,6 +21,7 @@ class TrashController extends Controller
     /** section => [model, title, relations to load] */
     private const TYPES = [
         'bookings' => [Booking::class, 'Bookings', ['user', 'flight.fromAirport', 'flight.toAirport', 'deleter']],
+        'hotel_bookings' => [HotelBooking::class, 'Hotel bookings', ['user', 'hotel', 'room', 'deleter']],
         'flights' => [Flight::class, 'Flights', ['fromAirport', 'toAirport', 'deleter']],
         'airports' => [Airport::class, 'Airports', ['city', 'deleter']],
     ];
@@ -87,7 +89,7 @@ class TrashController extends Controller
             return back()->with('error', 'This airport has flights (even in the trash), so it cannot be deleted for good.');
         }
 
-        $record->forceDelete(); // a booking takes its passengers with it (cascade)
+        $record->forceDelete(); // a flight booking takes its passengers with it (cascade)
 
         return back()->with('success', 'Deleted for good.');
     }

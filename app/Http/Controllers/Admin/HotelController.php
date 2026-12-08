@@ -22,7 +22,7 @@ class HotelController extends Controller
     {
         $search = $request->input('search');
 
-        $query = Hotel::query()->with('city')->orderBy('name');
+        $query = Hotel::query()->with('city')->withCount('rooms')->orderBy('name');
 
         if ($search) {
             $query->where('name', 'like', '%'.$search.'%');
@@ -95,10 +95,16 @@ class HotelController extends Controller
 
     /**
      * DELETE /admin/hotels/{hotel}
-     * Also deletes the cover, the gallery and the review photos from the disk.
+     * Also deletes the rooms, the cover, the gallery and the review photos from the disk.
+     * Blocked while the hotel has bookings (also in the trash).
      */
     public function destroy(Hotel $hotel)
     {
+        if ($hotel->hasAnyBookings()) {
+            return redirect()->route('admin.hotels.index')
+                ->with('error', 'This hotel has bookings, so it cannot be deleted. Untick "Active" to hide it instead.');
+        }
+
         $hotel->deleteWithFiles();
 
         return redirect()->route('admin.hotels.index')->with('success', 'Hotel deleted.');

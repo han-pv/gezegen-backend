@@ -11,15 +11,16 @@
     @php
         $me = auth('admin')->user();
 
-        // Sidebar: [label, route name, active-on pattern, icon, permission section]
+        // Sidebar: [label, route name, active-on pattern(s, comma separated), icon, permission section]
         // A link is shown only when the route exists AND the role may "view" that section.
         $menu = [
             ['Bookings', 'admin.bookings.index', 'admin.bookings.*', 'bi-ticket-perforated', 'bookings'],
+            ['Hotel bookings', 'admin.hotel-bookings.index', 'admin.hotel-bookings.*', 'bi-calendar-check', 'hotel_bookings'],
             ['Flights', 'admin.flights.index', 'admin.flights.*', 'bi-airplane', 'flights'],
             ['Airports', 'admin.airports.index', 'admin.airports.*', 'bi-geo', 'airports'],
             ['Users', 'admin.users.index', 'admin.users.*', 'bi-people', 'users'],
             ['Cities', 'admin.cities.index', 'admin.cities.*', 'bi-geo-alt', 'cities'],
-            ['Hotels', 'admin.hotels.index', 'admin.hotels.*', 'bi-building', 'hotels'],
+            ['Hotels', 'admin.hotels.index', 'admin.hotels.*,admin.rooms.*', 'bi-building', 'hotels'],
             ['Reviews', 'admin.reviews.index', 'admin.reviews.*', 'bi-chat-square-text', 'reviews'],
             ['Staff', 'admin.staff.index', 'admin.staff.*', 'bi-person-badge', 'staff'],
             ['Roles', 'admin.roles.index', 'admin.roles.*', 'bi-shield-lock', 'roles'],
@@ -67,15 +68,15 @@
                         @if(Route::has($routeName) && $me->hasPermission($section, 'view'))
                             <li class="nav-item">
                                 <a href="{{ route($routeName) }}"
-                                   class="nav-link {{ request()->routeIs($pattern) ? 'active' : 'text-dark' }}">
+                                   class="nav-link {{ request()->routeIs(...explode(',', $pattern)) ? 'active' : 'text-dark' }}">
                                     <i class="bi {{ $icon }} me-2"></i>{{ $label }}
                                 </a>
                             </li>
                         @endif
                     @endforeach
 
-                    {{-- Trash: for a Super Admin, and for anyone who may delete bookings, flights or airports --}}
-                    @if(Route::has('admin.trash.index') && ($me->isSuper() || $me->hasPermission('bookings', 'delete') || $me->hasPermission('flights', 'delete') || $me->hasPermission('airports', 'delete')))
+                    {{-- Trash: for a Super Admin, and for anyone who may delete bookings, hotel bookings, flights or airports --}}
+                    @if(Route::has('admin.trash.index') && ($me->isSuper() || $me->hasPermission('bookings', 'delete') || $me->hasPermission('hotel_bookings', 'delete') || $me->hasPermission('flights', 'delete') || $me->hasPermission('airports', 'delete')))
                         <li class="nav-item">
                             <a href="{{ route('admin.trash.index') }}"
                                class="nav-link {{ request()->routeIs('admin.trash.*') ? 'active' : 'text-dark' }}">

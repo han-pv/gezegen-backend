@@ -8,6 +8,7 @@ use App\Models\Booking;
 use App\Models\City;
 use App\Models\Flight;
 use App\Models\Hotel;
+use App\Models\HotelBooking;
 use App\Models\Review;
 use App\Models\Role;
 use App\Models\User;
@@ -27,6 +28,7 @@ class DashboardController extends Controller
         // [title, how to count it, route name, icon, permission section]
         $cards = [
             ['Bookings', fn () => Booking::count(), 'admin.bookings.index', 'bi-ticket-perforated', 'bookings'],
+            ['Hotel bookings', fn () => HotelBooking::count(), 'admin.hotel-bookings.index', 'bi-calendar-check', 'hotel_bookings'],
             ['Upcoming flights', fn () => Flight::where('departs_at', '>', now())->count(), 'admin.flights.index', 'bi-airplane', 'flights'],
             ['Airports', fn () => Airport::count(), 'admin.airports.index', 'bi-geo', 'airports'],
             ['Users', fn () => User::count(), 'admin.users.index', 'bi-people', 'users'],
