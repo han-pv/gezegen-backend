@@ -63,18 +63,22 @@ app/
         AirportController.php   index
         FlightController.php    index (search), show
         BookingController.php   index, store, show, pay, cancel (all call App\Services\BookingService)
+        RoomController.php      index (rooms of a hotel, with free rooms when dates are given)
+        HotelBookingController.php index, store, show, pay, cancel (all call App\Services\HotelBookingService)
       Admin/
         LoginController.php     show, login, logout
         DashboardController.php index (cards, only for sections the role may view)
         CityController.php      index, create, store, edit, update, destroy
-        HotelController.php     index, create, store, edit, update, destroy (cover + gallery)
+        HotelController.php     index, create, store, edit, update, destroy (cover + gallery; blocked while it has bookings)
+        RoomController.php      rooms of one hotel: index, create, store, edit, update, destroy
         ReviewController.php    index, show, destroy
         UserController.php      index, show, destroy
         ProfileController.php   show, updatePassword (the admin's own page)
         AirportController.php   index, create, store, edit, update, destroy (= trash)
         FlightController.php    index, show (seats + passenger list), create, store, edit, update, destroy (= trash)
         BookingController.php   index, show, cancel, destroy (= trash)
-        TrashController.php     index, restore, forceDelete (bookings, flights, airports)
+        HotelBookingController.php index, show, cancel, destroy (= trash)
+        TrashController.php     index, restore, forceDelete (bookings, hotel bookings, flights, airports)
         StaffController.php     index, create, store, edit, update, destroy
         RoleController.php      index, create, store, edit, update, destroy (the permission matrix)
     Middleware/
@@ -84,20 +88,24 @@ app/
     Resources/
       CityResource.php  HotelResource.php  ReviewResource.php
       UserResource.php  AirportResource.php  FlightResource.php  BookingResource.php
+      RoomResource.php  HotelBookingResource.php
   Policies/
     ReviewPolicy.php            only the author edits or deletes
     BookingPolicy.php           only the owner sees, pays or cancels
+    HotelBookingPolicy.php      the same for hotel bookings
   Services/
     ChatTools.php               read-only tools for the AI chat: definitions(), run()
     BookingService.php          create, pay, cancel, expireDue: ALL seat and money rules live here
+    HotelBookingService.php     the same for hotel rooms (free rooms are calculated, not stored)
   Exceptions/
     BookingException.php        a booking rule was broken (API answers 422 with a "code")
   Console/Commands/
-    ExpireBookings.php          php artisan bookings:expire (scheduled every minute in routes/console.php)
+    ExpireBookings.php          php artisan bookings:expire: flight AND hotel bookings (scheduled every minute in routes/console.php)
   Models/
     Admin.php  City.php  User.php  Role.php  RolePermission.php
     Hotel.php  HotelImage.php  Review.php  ReviewImage.php
     Airport.php  Flight.php  Booking.php  BookingPassenger.php
+    Room.php  HotelBooking.php
     Concerns/Trashable.php      soft delete that remembers WHO trashed the record
 bootstrap/app.php               middleware names, API errors as JSON
 config/auth.php                 guards: web (users), admin (admins)
@@ -303,6 +311,40 @@ Soft delete + `deleted_by`, as above.
 | passport_number | string(20) | stored in full, masked in the API |
 | birth_date | date | |
 
+### rooms (day 9)
+
+A room TYPE of a hotel. Free rooms are NOT stored: `Room::roomsLeft($checkIn, $checkOut)` counts the
+pending + confirmed bookings night by night, so a cancelled or expired booking frees its rooms by itself.
+
+| Column | Type | Notes |
+|---|---|---|
+| hotel_id | foreignId | cascade |
+| name | string | `Double room` |
+| description | text | nullable |
+| max_guests | tinyint | guests in ONE room |
+| beds | string(100) | nullable, `1 double bed` |
+| size_m2 | smallint | nullable |
+| price_per_night | decimal(10,2) | ONE room, ONE night, TMT |
+| quantity | smallint | how many rooms of this type |
+| image | string | nullable, `rooms/...webp` |
+| is_active | boolean | hidden rooms cannot be booked |
+
+### hotel_bookings (day 9)
+
+Soft delete + `deleted_by`. Rules (5 minutes, 24 hours, 40 %, 5 rooms, 30 nights, check-in 14:00) are constants at the top of `app/Models/HotelBooking.php`; all changes go through `app/Services/HotelBookingService.php`.
+
+| Column | Type | Notes |
+|---|---|---|
+| code | string(12) | unique, `GH-7K3M9Q`, used in the API URLs |
+| user_id | foreignId | cascade |
+| hotel_id, room_id | foreignId | restrict: a hotel or room with bookings cannot be deleted |
+| check_in, check_out | date | the check-out night is not slept |
+| nights, rooms_count, guests_count | tinyint | |
+| guest_name, guest_phone | string | the main guest, phone nullable |
+| price_per_night | decimal(10,2) | a copy of the room price at booking time |
+| total_price | decimal(10,2) | price x nights x rooms, calculated by the server |
+| status, expires_at, paid_at, cancelled_at, cancel_reason, cancelled_by_admin_id, cancellation_fee, refund_amount, refund_status | | the same meaning as in `bookings` |
+
 ### Laravel's own tables
 
 `password_reset_tokens`, `sessions` (admin login), `cache`, `cache_locks`, `jobs`, `job_batches`, `failed_jobs`.
@@ -329,9 +371,15 @@ Soft delete + `deleted_by`, as above.
 | GET | `/api/bookings/{booking:code}` | Api\BookingController@show | token, owner |
 | POST | `/api/bookings/{booking:code}/pay` | Api\BookingController@pay | token, owner |
 | POST | `/api/bookings/{booking:code}/cancel` | Api\BookingController@cancel | token, owner |
+| GET | `/api/hotel-bookings` | Api\HotelBookingController@index | token |
+| POST | `/api/hotel-bookings` | Api\HotelBookingController@store | token |
+| GET | `/api/hotel-bookings/{booking:code}` | Api\HotelBookingController@show | token, owner |
+| POST | `/api/hotel-bookings/{booking:code}/pay` | Api\HotelBookingController@pay | token, owner |
+| POST | `/api/hotel-bookings/{booking:code}/cancel` | Api\HotelBookingController@cancel | token, owner |
 | GET | `/api/hotels` | Api\HotelController@index | open |
 | GET | `/api/hotels/{hotel:slug}` | Api\HotelController@show | open |
 | GET | `/api/hotels/{hotel:slug}/reviews` | Api\ReviewController@index | open |
+| GET | `/api/hotels/{hotel:slug}/rooms` | Api\RoomController@index | open |
 | POST | `/api/hotels/{hotel:slug}/reviews` | Api\ReviewController@store | token |
 | POST | `/api/chat` | Api\ChatController@send | token |
 | POST | `/api/reviews/{review}/reply` | Api\ReviewController@reply | token |
@@ -365,6 +413,7 @@ Soft delete + `deleted_by`, as above.
 | GET | `/admin/hotels/{hotel}/edit` | admin.hotels.edit | HotelController@edit |
 | PUT | `/admin/hotels/{hotel}` | admin.hotels.update | HotelController@update |
 | DELETE | `/admin/hotels/{hotel}` | admin.hotels.destroy | HotelController@destroy |
+| GET, POST, PUT, DELETE | `/admin/hotels/{hotel}/rooms` ... | admin.rooms.* | RoomController (index, create, store, edit, update, destroy). Permission: Hotels view / update |
 | GET | `/admin/profile` | admin.profile | ProfileController@show |
 | PUT | `/admin/profile/password` | admin.profile.password | ProfileController@updatePassword |
 | GET | `/admin/users` | admin.users.index | UserController@index |
@@ -379,6 +428,10 @@ Soft delete + `deleted_by`, as above.
 | GET | `/admin/bookings/{booking}` | admin.bookings.show | BookingController@show |
 | POST | `/admin/bookings/{booking}/cancel` | admin.bookings.cancel | BookingController@cancel |
 | DELETE | `/admin/bookings/{booking}` | admin.bookings.destroy | BookingController@destroy |
+| GET | `/admin/hotel-bookings` | admin.hotel-bookings.index | HotelBookingController@index |
+| GET | `/admin/hotel-bookings/{booking}` | admin.hotel-bookings.show | HotelBookingController@show |
+| POST | `/admin/hotel-bookings/{booking}/cancel` | admin.hotel-bookings.cancel | HotelBookingController@cancel |
+| DELETE | `/admin/hotel-bookings/{booking}` | admin.hotel-bookings.destroy | HotelBookingController@destroy |
 | GET | `/admin/trash` | admin.trash.index | TrashController@index |
 | POST | `/admin/trash/{type}/{id}/restore` | admin.trash.restore | TrashController@restore |
 | DELETE | `/admin/trash/{type}/{id}` | admin.trash.force-delete | TrashController@forceDelete |

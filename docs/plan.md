@@ -13,7 +13,8 @@ Every day: **morning** read the doc of the day + play the chain game,
 | 5 | **Airports + Flights**: search (from, to, date, passengers). Admin CRUD, soft delete, trash | Building a search query, dates, soft deletes | done |
 | 6 | **Bookings**: book (seats held), fake pay within 5 minutes, "My bookings", cancel with refund rules, admin cancel, trash | `DB::transaction`, `lockForUpdate`, scheduler, status | done |
 | 7 | **AI chat bot** (OpenRouter free model via Laravel `Http`, `POST /api/chat`, stateless with `history`, plus read-only tool calling: `app/Services/ChatTools.php`, max 4 rounds) | Calling an outside service | in progress |
-| 8 | **Vue**: login, cities, hotels, flight search, chat. Map if time is left. | CORS, Bearer token from Vue | |
+| 8 | **Vue** (separate project `../gezegen-frontend-new`): every page, 3 languages (en, ru, tk), TMT prices | axios, vue-router, vue-i18n, Vite proxy instead of CORS | done |
+| 9 | **Hotel rooms + hotel bookings**: room types per hotel, free rooms by date, book, fake pay within 5 minutes, cancel with refund rules, admin rooms + hotel bookings + trash | Availability by date ranges (night by night), the same booking pattern as flights | done |
 
 ## Planned tables
 
@@ -29,6 +30,8 @@ Every day: **morning** read the doc of the day + play the chain game,
 | flights | from_airport_id, to_airport_id, airline, flight_number, departs_at, arrives_at, price, seats_total, seats_left + soft delete |
 | bookings | user_id, flight_id, code, passengers_count, price_per_passenger, total_price, status, expires_at, paid_at, cancelled_at, cancel_reason, cancelled_by_admin_id, cancellation_fee, refund_amount, refund_status + soft delete |
 | booking_passengers | booking_id, full_name, passport_number, birth_date |
+| rooms | hotel_id, name, description, max_guests, beds, size_m2, price_per_night, quantity, image, is_active |
+| hotel_bookings | user_id, hotel_id, room_id, code (GH-...), check_in, check_out, nights, rooms_count, guests_count, guest_name, guest_phone, price_per_night, total_price, status, expires_at, paid_at, cancelled_at, cancel_reason, cancelled_by_admin_id, cancellation_fee, refund_amount, refund_status + soft delete |
 | chat_messages | user_id, role, content |
 
 Day 3 and 4 notes: [day-3-4-hotels-and-reviews.md](day-3-4-hotels-and-reviews.md)

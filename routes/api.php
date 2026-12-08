@@ -6,14 +6,16 @@ use App\Http\Controllers\Api\BookingController;
 use App\Http\Controllers\Api\FlightController;
 use App\Http\Controllers\Api\ChatController;
 use App\Http\Controllers\Api\CityController;
+use App\Http\Controllers\Api\HotelBookingController;
 use App\Http\Controllers\Api\HotelController;
 use App\Http\Controllers\Api\ProfileController;
 use App\Http\Controllers\Api\ReviewController;
+use App\Http\Controllers\Api\RoomController;
 use Illuminate\Support\Facades\Route;
 
 /*
 | Every URL here starts with /api (Laravel adds it).
-| Open routes: anyone can read cities, hotels and reviews (GET only).
+| Open routes: anyone can read cities, hotels, rooms, reviews, airports and flights (GET only).
 | Locked routes: the request must carry "Authorization: Bearer <token>".
 */
 
@@ -29,6 +31,7 @@ Route::get('/flights/{flight}', [FlightController::class, 'show']);
 Route::get('/hotels', [HotelController::class, 'index']);
 Route::get('/hotels/{hotel:slug}', [HotelController::class, 'show']);
 Route::get('/hotels/{hotel:slug}/reviews', [ReviewController::class, 'index']);
+Route::get('/hotels/{hotel:slug}/rooms', [RoomController::class, 'index']);
 
 // Locked routes
 Route::middleware('auth:sanctum')->group(function () {
@@ -49,6 +52,13 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/bookings/{booking:code}', [BookingController::class, 'show']);
     Route::post('/bookings/{booking:code}/pay', [BookingController::class, 'pay']);
     Route::post('/bookings/{booking:code}/cancel', [BookingController::class, 'cancel']);
+
+    // Hotel bookings: same flow as flights (pending -> pay within 5 minutes -> confirmed). Code like GH-7K3M9Q.
+    Route::get('/hotel-bookings', [HotelBookingController::class, 'index']);
+    Route::post('/hotel-bookings', [HotelBookingController::class, 'store']);
+    Route::get('/hotel-bookings/{booking:code}', [HotelBookingController::class, 'show']);
+    Route::post('/hotel-bookings/{booking:code}/pay', [HotelBookingController::class, 'pay']);
+    Route::post('/hotel-bookings/{booking:code}/cancel', [HotelBookingController::class, 'cancel']);
 
     // Writing reviews needs a login
     Route::post('/hotels/{hotel:slug}/reviews', [ReviewController::class, 'store']);

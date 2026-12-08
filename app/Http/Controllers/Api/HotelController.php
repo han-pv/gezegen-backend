@@ -34,6 +34,7 @@ class HotelController extends Controller
 
         $query = Hotel::query()
             ->with('city')
+            ->withMin(['rooms' => fn ($room) => $room->where('is_active', true)], 'price_per_night')
             ->where('is_active', true)
             ->whereHas('city', fn ($city) => $city->where('is_active', true));
 
@@ -70,7 +71,8 @@ class HotelController extends Controller
      */
     public function show(Hotel $hotel)
     {
-        $hotel->load(['city', 'images']);
+        $hotel->load(['city', 'images'])
+            ->loadMin(['rooms' => fn ($room) => $room->where('is_active', true)], 'price_per_night');
 
         // A hidden hotel (or a hotel in a hidden city) looks like it does not exist.
         if (! $hotel->is_active || ! $hotel->city->is_active) {

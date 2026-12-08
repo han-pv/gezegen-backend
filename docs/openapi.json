@@ -18,6 +18,7 @@
     { "name": "Hotels", "description": "Open, read only. Writing hotels is done in the admin panel." },
     { "name": "Flights", "description": "Airports and flight search. Open, read only. Flights are created in the admin panel. One way, direct flights only." },
     { "name": "Bookings", "description": "All locked: a customer sees and changes only their own bookings. Flow: POST /bookings (seats are held, status pending) then POST /bookings/{code}/pay within 5 minutes (status confirmed). Not paid in time = cancelled automatically." },
+    { "name": "Hotel bookings", "description": "All locked: a customer sees and changes only their own hotel bookings. Same flow as flights: POST /hotel-bookings (rooms are held, status pending) then POST /hotel-bookings/{code}/pay within 5 minutes (status confirmed). Not paid in time = cancelled automatically. Find room ids with GET /hotels/{slug}/rooms." },
     { "name": "Reviews", "description": "Reading is open. Writing needs a token. Edit and delete: only the author." },
     { "name": "Chat", "description": "AI travel assistant (OpenRouter). Needs a token. Nothing is saved on the server." }
   ],
@@ -359,6 +360,88 @@
         }
       }
     },
+    "/hotel-bookings": {
+      "get": {
+        "tags": ["Hotel bookings"],
+        "summary": "My hotel bookings",
+        "description": "Newest first, 10 per page. Only the logged-in user's own bookings. Unpaid bookings whose time is over are shown as cancelled.",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "name": "page", "in": "query", "schema": { "type": "integer", "minimum": 1, "default": 1 } }],
+        "responses": {
+          "200": { "description": "A page of hotel bookings", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/HotelBookingPage" } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" }
+        }
+      },
+      "post": {
+        "tags": ["Hotel bookings"],
+        "summary": "Book rooms",
+        "description": "One booking = one room type, 1 to 5 rooms. The rooms are held right away; the booking starts as `pending` and you have **5 minutes** to call `POST /hotel-bookings/{code}/pay`. The price is calculated by the server (price per night x nights x rooms).\n\nBusiness errors answer **422** with a `code`: `not_enough_rooms`, `too_many_guests`, `room_unavailable`.",
+        "security": [{ "bearerAuth": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/HotelBookingRequest" },
+              "example": { "room_id": 2, "check_in": "2026-12-24", "check_out": "2026-12-27", "rooms_count": 1, "guests_count": 2, "guest_name": "Aman Berdiyev", "guest_phone": "+993 65 123456" }
+            }
+          }
+        },
+        "responses": {
+          "201": { "description": "Booking made (pending)", "content": { "application/json": { "schema": { "type": "object", "properties": { "data": { "$ref": "#/components/schemas/HotelBooking" } } } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "422": { "$ref": "#/components/responses/BookingError" }
+        }
+      }
+    },
+    "/hotel-bookings/{code}": {
+      "get": {
+        "tags": ["Hotel bookings"],
+        "summary": "One of my hotel bookings",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/HotelBookingCode" }],
+        "responses": {
+          "200": { "description": "The booking", "content": { "application/json": { "schema": { "type": "object", "properties": { "data": { "$ref": "#/components/schemas/HotelBooking" } } } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/hotel-bookings/{code}/pay": {
+      "post": {
+        "tags": ["Hotel bookings"],
+        "summary": "Pay (the Buy button)",
+        "description": "A fake payment: calling this is paying. No body. The status becomes `confirmed`.\n\nAnswers **422** with a `code`: `payment_expired` (5 minutes are over, the booking was cancelled and the rooms are free again), `already_paid`, `booking_cancelled`.",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/HotelBookingCode" }],
+        "responses": {
+          "200": {
+            "description": "Paid. Status is confirmed.",
+            "content": { "application/json": { "schema": { "type": "object", "properties": { "data": { "$ref": "#/components/schemas/HotelBooking" } } } } }
+          },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "422": { "$ref": "#/components/responses/BookingError" }
+        }
+      }
+    },
+    "/hotel-bookings/{code}/cancel": {
+      "post": {
+        "tags": ["Hotel bookings"],
+        "summary": "Cancel",
+        "description": "You can always cancel. No body. The rooms are free again.\n\n**Money** (only for a booking that was paid):\n- More than **24 hours** before check-in (check-in is at 14:00): everything is refunded.\n- **24 hours or less** before check-in (or later): the company keeps **40%**.\n- A booking that was never paid has nothing to refund.\n\n`refund_if_cancelled_now` on the booking shows what you would get back. The numbers are constants at the top of `App\\Models\\HotelBooking`.\n\nCancelling twice answers **422** with code `already_cancelled`.",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/HotelBookingCode" }],
+        "responses": {
+          "200": { "description": "Cancelled", "content": { "application/json": { "schema": { "type": "object", "properties": { "data": { "$ref": "#/components/schemas/HotelBooking" } } } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "422": { "$ref": "#/components/responses/BookingError" }
+        }
+      }
+    },
     "/hotels": {
       "get": {
         "tags": ["Hotels"],
@@ -441,6 +524,27 @@
         }
       }
     },
+    "/hotels/{slug}/rooms": {
+      "get": {
+        "tags": ["Hotels"],
+        "summary": "Rooms of a hotel",
+        "description": "Active room types, cheapest first. Send `check_in` and `check_out` (both or none) to also get `rooms_left`, `nights` and `stay_price` for every room. `rooms_left` is the number of rooms free on EVERY night of the stay.\n\nDates: check-in from today (max 365 days ahead), check-out after check-in, at most 30 nights.",
+        "parameters": [
+          { "$ref": "#/components/parameters/Slug" },
+          { "name": "check_in", "in": "query", "schema": { "type": "string", "format": "date" }, "description": "Arrival day, e.g. `2026-12-24`" },
+          { "name": "check_out", "in": "query", "schema": { "type": "string", "format": "date" }, "description": "Leaving day, e.g. `2026-12-27` (this night is not slept)" },
+          { "name": "rooms", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 5, "default": 1 }, "description": "Used for `stay_price`" }
+        ],
+        "responses": {
+          "200": {
+            "description": "The rooms",
+            "content": { "application/json": { "schema": { "type": "object", "properties": { "data": { "type": "array", "items": { "$ref": "#/components/schemas/Room" } } } } } }
+          },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "422": { "$ref": "#/components/responses/ValidationError" }
+        }
+      }
+    },
     "/reviews/{id}/reply": {
       "post": {
         "tags": ["Reviews"],
@@ -515,7 +619,8 @@
     "parameters": {
       "Slug": { "name": "slug", "in": "path", "required": true, "schema": { "type": "string" }, "description": "The slug, for example `istanbul`", "example": "istanbul" },
       "ReviewId": { "name": "id", "in": "path", "required": true, "schema": { "type": "integer" }, "description": "Review id" },
-      "BookingCode": { "name": "code", "in": "path", "required": true, "schema": { "type": "string" }, "description": "Booking code, for example `GZ-7K3M9Q`", "example": "GZ-7K3M9Q" }
+      "BookingCode": { "name": "code", "in": "path", "required": true, "schema": { "type": "string" }, "description": "Booking code, for example `GZ-7K3M9Q`", "example": "GZ-7K3M9Q" },
+      "HotelBookingCode": { "name": "code", "in": "path", "required": true, "schema": { "type": "string" }, "description": "Hotel booking code, for example `GH-7K3M9Q`", "example": "GH-7K3M9Q" }
     },
     "responses": {
       "BookingError": {
@@ -525,6 +630,7 @@
             "schema": { "oneOf": [{ "$ref": "#/components/schemas/ValidationError" }, { "$ref": "#/components/schemas/BookingErrorBody" }] },
             "examples": {
               "not_enough_seats": { "summary": "Not enough seats", "value": { "message": "Not enough seats left on this flight.", "code": "not_enough_seats" } },
+              "not_enough_rooms": { "summary": "No free rooms (hotel)", "value": { "message": "Not enough free rooms for these dates.", "code": "not_enough_rooms" } },
               "payment_expired": { "summary": "Paid too late", "value": { "message": "Time is up: the payment was not made within 5 minutes, so the booking was cancelled. Please make a new booking.", "code": "payment_expired" } },
               "already_cancelled": { "summary": "Cancelled twice", "value": { "message": "This booking is already cancelled.", "code": "already_cancelled" } }
             }
@@ -669,6 +775,7 @@
           "longitude": { "type": "number", "nullable": true },
           "rating_avg": { "type": "number", "example": 4.5, "description": "0 when there are no reviews" },
           "reviews_count": { "type": "integer", "example": 12, "description": "Main reviews only, replies are not counted" },
+          "price_from": { "type": "number", "nullable": true, "example": 375, "description": "Cheapest active room for one night (TMT). null = the hotel has no rooms yet." },
           "city": { "$ref": "#/components/schemas/City" },
           "images": { "type": "array", "description": "Only on GET /hotels/{slug}", "items": { "$ref": "#/components/schemas/Image" } }
         }
@@ -795,11 +902,77 @@
           "meta": { "$ref": "#/components/schemas/PaginationMeta" }
         }
       },
+      "Room": {
+        "type": "object",
+        "description": "A room TYPE of a hotel. rooms_left, nights and stay_price are only sent when check_in and check_out were asked.",
+        "properties": {
+          "id": { "type": "integer" },
+          "name": { "type": "string", "example": "Double room" },
+          "description": { "type": "string", "nullable": true },
+          "max_guests": { "type": "integer", "example": 2, "description": "Guests in ONE room" },
+          "beds": { "type": "string", "nullable": true, "example": "1 double bed" },
+          "size_m2": { "type": "integer", "nullable": true, "example": 24 },
+          "price_per_night": { "type": "number", "example": 750, "description": "ONE room, ONE night, TMT" },
+          "image_url": { "type": "string", "nullable": true },
+          "rooms_left": { "type": "integer", "example": 3, "description": "Free rooms on every night of the stay" },
+          "nights": { "type": "integer", "example": 3 },
+          "stay_price": { "type": "number", "example": 2250, "description": "price_per_night x nights x rooms" }
+        }
+      },
+      "HotelBookingRequest": {
+        "type": "object",
+        "required": ["room_id", "check_in", "check_out", "rooms_count", "guests_count", "guest_name"],
+        "properties": {
+          "room_id": { "type": "integer", "example": 2 },
+          "check_in": { "type": "string", "format": "date", "example": "2026-12-24", "description": "From today, at most 365 days ahead" },
+          "check_out": { "type": "string", "format": "date", "example": "2026-12-27", "description": "After check_in, at most 30 nights. This night is not slept." },
+          "rooms_count": { "type": "integer", "minimum": 1, "maximum": 5, "example": 1 },
+          "guests_count": { "type": "integer", "minimum": 1, "example": 2, "description": "At most max_guests x rooms_count" },
+          "guest_name": { "type": "string", "example": "Aman Berdiyev", "description": "The main guest" },
+          "guest_phone": { "type": "string", "nullable": true, "example": "+993 65 123456" }
+        }
+      },
+      "HotelBooking": {
+        "type": "object",
+        "properties": {
+          "code": { "type": "string", "example": "GH-7K3M9Q" },
+          "status": { "type": "string", "enum": ["pending", "confirmed", "cancelled"] },
+          "check_in": { "type": "string", "format": "date", "description": "Arrival from 14:00" },
+          "check_out": { "type": "string", "format": "date", "description": "Leave by 12:00" },
+          "nights": { "type": "integer", "example": 3 },
+          "rooms_count": { "type": "integer", "example": 1 },
+          "guests_count": { "type": "integer", "example": 2 },
+          "guest_name": { "type": "string" },
+          "guest_phone": { "type": "string", "nullable": true },
+          "price_per_night": { "type": "number", "example": 750, "description": "Copied from the room when the booking was made" },
+          "total_price": { "type": "number", "example": 2250 },
+          "expires_at": { "type": "string", "format": "date-time", "nullable": true, "description": "Pending only: pay before this time" },
+          "can_pay": { "type": "boolean" },
+          "paid_at": { "type": "string", "format": "date-time", "nullable": true },
+          "cancelled_at": { "type": "string", "format": "date-time", "nullable": true },
+          "cancel_reason": { "type": "string", "nullable": true, "enum": ["customer", "staff", "payment_timeout", null] },
+          "cancellation_fee": { "type": "number", "nullable": true },
+          "refund_amount": { "type": "number", "nullable": true },
+          "refund_status": { "type": "string", "nullable": true, "example": "paid" },
+          "refund_if_cancelled_now": { "allOf": [{ "$ref": "#/components/schemas/RefundPreview" }], "nullable": true, "description": "Confirmed bookings only" },
+          "hotel": { "$ref": "#/components/schemas/Hotel" },
+          "room": { "$ref": "#/components/schemas/Room" },
+          "created_at": { "type": "string", "format": "date-time" }
+        }
+      },
+      "HotelBookingPage": {
+        "type": "object",
+        "properties": {
+          "data": { "type": "array", "items": { "$ref": "#/components/schemas/HotelBooking" } },
+          "links": { "$ref": "#/components/schemas/PaginationLinks" },
+          "meta": { "$ref": "#/components/schemas/PaginationMeta" }
+        }
+      },
       "BookingErrorBody": {
         "type": "object",
         "properties": {
           "message": { "type": "string" },
-          "code": { "type": "string", "enum": ["not_enough_seats", "flight_unavailable", "payment_expired", "already_paid", "booking_cancelled", "already_cancelled"] }
+          "code": { "type": "string", "enum": ["not_enough_seats", "flight_unavailable", "payment_expired", "already_paid", "booking_cancelled", "already_cancelled", "room_unavailable", "not_enough_rooms", "too_many_guests"] }
         }
       },
       "PaginationLinks": {
