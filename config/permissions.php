@@ -40,6 +40,10 @@ return [
         'hotels' => [
             'label' => 'Hotels',
             'actions' => ['view', 'create', 'update', 'delete'],
+            'hints' => [
+                'update' => 'Also adds, edits and deletes the rooms of the hotel.',
+                'delete' => 'Blocked while the hotel has bookings (hide it instead).',
+            ],
         ],
         'reviews' => [
             'label' => 'Reviews',
@@ -61,6 +65,14 @@ return [
             'hints' => [
                 'update' => 'Cancel bookings (the customer gets a full refund).',
                 'delete' => 'Move to trash, restore and delete permanently. Only cancelled bookings or bookings of flights that already left.',
+            ],
+        ],
+        'hotel_bookings' => [
+            'label' => 'Hotel bookings',
+            'actions' => ['view', 'update', 'delete'],
+            'hints' => [
+                'update' => 'Cancel hotel bookings (the customer gets a full refund).',
+                'delete' => 'Move to trash, restore and delete permanently. Only cancelled bookings or stays that are over.',
             ],
         ],
         'staff' => [

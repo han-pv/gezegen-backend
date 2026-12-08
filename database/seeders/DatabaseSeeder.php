@@ -12,10 +12,11 @@ class DatabaseSeeder extends Seeder
     public function run(): void
     {
         $this->call([
-            // AdminSeeder::class,
-            // UserSeeder::class,
-            // CitySeeder::class,
+            AdminSeeder::class,
+            UserSeeder::class,
+            CitySeeder::class,
             HotelSeeder::class,
+            RoomSeeder::class,
             ReviewSeeder::class,
             AirportSeeder::class,
             FlightSeeder::class,

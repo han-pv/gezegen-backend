@@ -45,7 +45,7 @@ class ChatTools
             ),
             $this->tool(
                 'hotel_details',
-                'Details of ONE hotel found by its name (partial name is fine): city, stars, average rating and number of reviews.',
+                'Details of ONE hotel found by its name (partial name is fine): city, stars, average rating, number of reviews and the cheapest room price per night (TMT).',
                 ['name' => ['type' => 'string', 'description' => 'Hotel name or part of it.']],
                 ['name'],
             ),
@@ -118,7 +118,8 @@ class ChatTools
             ->join('cities', 'cities.id', '=', 'hotels.city_id')
             ->where('hotels.is_active', true)
             ->where('cities.is_active', true)
-            ->select('hotels.*');
+            ->select('hotels.*')
+            ->withMin(['rooms' => fn ($room) => $room->where('is_active', true)], 'price_per_night');
 
         $city = $this->text($args, 'city');
 
@@ -146,6 +147,8 @@ class ChatTools
                 'stars' => $hotel->stars,
                 'average_rating' => round((float) $hotel->rating_avg, 1),
                 'reviews_count' => (int) $hotel->reviews_count,
+                // Cheapest active room for one night, in TMT (null = no rooms yet)
+                'price_from_tmt' => $hotel->rooms_min_price_per_night === null ? null : (float) $hotel->rooms_min_price_per_night,
             ];
         }
 

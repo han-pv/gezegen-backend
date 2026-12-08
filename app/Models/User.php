@@ -34,15 +34,25 @@ class User extends Authenticatable
         return $this->hasMany(Booking::class);
     }
 
+    public function hotelBookings(): HasMany
+    {
+        return $this->hasMany(HotelBooking::class);
+    }
+
     /**
-     * Does this user still hold seats on a flight that has not left (pending or confirmed booking)?
-     * Such a user cannot be deleted: cancel the bookings first.
+     * Does this user still hold seats on a flight that has not left, or rooms for a stay that is not over
+     * (pending or confirmed booking)? Such a user cannot be deleted: cancel the bookings first.
      */
     public function hasActiveBookings(): bool
     {
-        return $this->bookings()
+        $flights = $this->bookings()
             ->holding()
             ->whereHas('flight', fn ($flight) => $flight->where('departs_at', '>', now()))
+            ->exists();
+
+        return $flights || $this->hotelBookings()
+            ->holding()
+            ->where('check_out', '>=', now()->toDateString())
             ->exists();
     }
 

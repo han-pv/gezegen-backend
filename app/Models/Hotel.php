@@ -41,6 +41,22 @@ class Hotel extends Model
         return $this->hasMany(Review::class);
     }
 
+    public function rooms(): HasMany
+    {
+        return $this->hasMany(Room::class);
+    }
+
+    public function hotelBookings(): HasMany
+    {
+        return $this->hasMany(HotelBooking::class);
+    }
+
+    /** Has anybody ever booked this hotel (also in the trash)? Then it cannot be deleted, only hidden. */
+    public function hasAnyBookings(): bool
+    {
+        return $this->hotelBookings()->withTrashed()->exists();
+    }
+
     /**
      * Recount the average rating and the number of reviews.
      * Replies (parent_id is set) have no rating, so they are not counted.
@@ -60,6 +76,7 @@ class Hotel extends Model
     public function deleteWithFiles(): void
     {
         $paths = $this->images()->pluck('path')->all();
+        $paths = array_merge($paths, $this->rooms()->whereNotNull('image')->pluck('image')->all());
 
         if ($this->cover_image) {
             $paths[] = $this->cover_image;
